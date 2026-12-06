@@ -49,12 +49,17 @@ nonisolated struct VolumeSpace {
     let total: Int64
 
     init?(for url: URL) {
-        let values = try? url.resourceValues(forKeys: [
-            .volumeAvailableCapacityForImportantUsageKey,
-            .volumeTotalCapacityKey,
-        ])
-        guard let values, let total = values.volumeTotalCapacity else { return nil }
-        self.available = values.volumeAvailableCapacityForImportantUsage ?? 0
+        guard let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .volumeTotalCapacityKey]),
+              let total = values.volumeTotalCapacity else { return nil }
+        if values.volumeIsLocal == false {
+            // SMB volumes can report zero for important usage even when space is available.
+            guard let free = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+            else { return nil }
+            self.available = Int64(free)
+        } else {
+            let local = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            self.available = local?.volumeAvailableCapacityForImportantUsage ?? 0
+        }
         self.total = Int64(total)
     }
 
