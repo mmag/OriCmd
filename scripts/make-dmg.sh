@@ -16,7 +16,15 @@ xcodebuild -project OriCmd.xcodeproj -scheme OriCmd -configuration Release \
 
 APP="$WORK/DerivedData/Build/Products/Release/OriCmd.app"
 codesign --verify --deep --strict "$APP"
-for binary in "$APP/Contents/MacOS/OriCmd" "$APP/Contents/PlugIns/OriCmdFinder.appex/Contents/MacOS/OriCmdFinder" \
+FINDER_EXTENSION="$APP/Contents/PlugIns/OriCmdFinder.appex"
+for arch in x86_64 arm64; do
+  if ! codesign -d --arch "$arch" --entitlements - --xml "$FINDER_EXTENSION" \
+      | plutil -extract 'com\.apple\.security\.app-sandbox' raw -expect bool - | grep -qx true; then
+    echo "Finder extension requires the signed App Sandbox entitlement for $arch" >&2
+    exit 1
+  fi
+done
+for binary in "$APP/Contents/MacOS/OriCmd" "$FINDER_EXTENSION/Contents/MacOS/OriCmdFinder" \
               "$APP/Contents/XPCServices/OriCmdHighlighter.xpc/Contents/MacOS/OriCmdHighlighter"; do
   for arch in x86_64 arm64; do
     lipo "$binary" -verify_arch $arch || { echo "$binary has no $arch"; exit 1; }
