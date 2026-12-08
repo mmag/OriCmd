@@ -388,6 +388,24 @@ check "F3 shows an office document as Quick Look does" "[ -f build/shots/reg-f3o
 run f3textkey "alt+s wait text:erver escape f3 wait wait wait wait"
 check "F3 shows a text file with an office extension as text" "grep -q 'BEGIN PRIVATE KEY' build/shots/reg-f3textkey-win1.txt"
 
+# Close the Lister with Quick Look visible, hidden, and after re-entering it from hex.
+printf 'Quick Look test\n' > $L/preview.txt
+quicklookclose() {
+  local name="ql-$1" keys=$2
+  shift 2
+  local base="build/shots/reg-$name"
+  local expected=$(printf '%s\n' "$@" 'main window')
+  run "$name" "alt+p wait text:review.txt escape f3 wait 7 quicklookstate $keys quicklookstate"
+  check "Lister closes after Quick Look ($name)" '[ -f "$base.png" ] && [ ! -e "$base-error.txt" ] && [[ "$(<"$base-actions.txt")" == "$expected" ]]'
+}
+shown='Quick Look visible: preview.txt'
+hidden='Quick Look hidden: no file'
+quicklookclose visible 'escape' "$shown"
+quicklookclose text '1 quicklookstate escape' "$shown" "$hidden"
+quicklookclose hex '3 quicklookstate 7 quicklookstate escape' "$shown" "$hidden" "$shown"
+quicklookclose shortcut '1 quicklookstate cmd+w' "$shown" "$hidden"
+quicklookclose button 'closebutton' "$shown"
+
 # Lister encodings: UTF-16 is told by itself (no byte order mark here); S shows DOS
 # (866) and is kept for the next file (N); A from hex shows Windows-1251 text; the
 # text's context menu lists the encodings, the chosen one checked.
@@ -859,6 +877,27 @@ run tabcopy "droptab:left:0:right:1 wait wait"
 check "a panel's only tab dragged to the other panel is copied" "panels tabcopy | grep -q '^left: .*tabs: left$' && panels tabcopy | grep -q '^right\*: .*tabs: right, left$'"
 run taborder "cmd+t wait alt+a wait text:lpha enter wait droptab:left:1:left:0 wait wait"
 check "a tab dragged along its bar changes places" "panels taborder | grep -q '^left\*: .*/left/alpha |.*tabs: alpha, left$'"
+
+# Finder opens a new tab on the active side. A hidden file is revealed in that tab only.
+scripts/test/mkdata.sh
+run findertab "tab finderopen:$PWD/$L/.hidden wait wait"
+check "Finder selects a hidden file in a new right tab" "panels findertab | grep -Fqx 'right*: $PWD/$L | cursor: .hidden | tabs: right, left'"
+run finderfolder "finderopen:$PWD/$L/alpha wait wait"
+check "Finder opens a directory in its own tab" "panels finderfolder | grep -Fqx 'left*: $PWD/$L/alpha | cursor: .. | tabs: left, alpha'"
+run finderarchive "alt+a wait text:rchive-test escape enter wait wait finderopen:$PWD/$R wait wait ctrl+shift+tab wait wait"
+check "Returning from a Finder tab restores the archive" "panels finderarchive | grep -Fq 'left*: $PWD/$L/archive-test.zip |'"
+run finderrapid "finderopen:$PWD/$L/alpha finderopen:$PWD/$L/beta wait wait ctrl+shift+tab wait wait"
+check "Successive Finder requests keep their own tabs" "panels finderrapid | grep -Fqx 'left*: $PWD/$L/alpha | cursor: .. | tabs: left, alpha, beta'"
+
+# LaunchServices delivers the extension's URL on a cold start, including escaped path characters.
+finderName='План #1 — 100%.txt'
+touch "$L/alpha/$finderName"
+finderURL=$(python3 -c 'import sys, urllib.parse; print("oricmd://reveal" + urllib.parse.quote(sys.argv[1]))' "$PWD/$L/alpha/$finderName")
+finderShot=$(mktemp -d "$PWD/build/shots/finder-launch.XXXXXX")
+timeout 30 open -g -W -n --env "ORICMD_LEFT=$PWD/$L" --env "ORICMD_RIGHT=$PWD/$R" \
+  --env "ORICMD_KEYS=wait wait" --env "ORICMD_SNAPSHOT=$finderShot/launch.png" --env ORICMD_QUIT=1 \
+  -a "$PWD/build/DerivedData/Build/Products/Debug/OriCmd.app" "$finderURL"
+check "Finder URL opens the exact file at launch" "grep -Fqx 'left*: $PWD/$L/alpha | cursor: $finderName | tabs: left, alpha' '$finderShot/launch-panels.txt'"
 
 # The middle button (the mouse wheel) closes the tab it is clicked on, the current one
 # or another.

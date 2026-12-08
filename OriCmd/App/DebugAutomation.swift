@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import ApplicationServices
+import Quartz
 import WebKit
 
 /// Development aids driven by environment variables (Debug builds only):
@@ -70,6 +71,18 @@ enum DebugAutomation {
             for token in keys {
                 if token == "wait" {
                     try? await Task.sleep(for: .milliseconds(700))
+                } else if token == "closebutton", let button = topmost(window).standardWindowButton(.closeButton) {
+                    button.performClick(nil)
+                } else if token == "quicklookstate" {
+                    let target = topmost(window)
+                    if target === window {
+                        testAction("main window")
+                    } else if let preview = target.contentView?.subviews.compactMap({ $0 as? QLPreviewView }).first {
+                        let file = (preview.previewItem as? NSURL)?.lastPathComponent ?? "no file"
+                        testAction("Quick Look " + (preview.isHidden ? "hidden: " : "visible: ") + file)
+                    } else {
+                        testFailure("No Quick Look view in " + target.title)
+                    }
                 } else if token == "renamewait" {
                     // Longer than the user's double-click interval: after a click's
                     // mouse up, the click-to-rename timer has certainly fired.
@@ -475,7 +488,7 @@ enum DebugAutomation {
                           source.tabs.indices.contains(tab) else { continue }
                     _ = target.panelView.tabBar.drop(source.tabs[tab].id, at: position)
                 } else if token.hasPrefix("wheel:"), let lines = Double(token.dropFirst(6)),
-                          let model = topmost(window).contentView as? ModelView {
+                          let model = topmost(window).contentView?.subviews.compactMap({ $0 as? ModelView }).first {
                     // A mouse wheel turned over the Lister's 3D model (lines > 0: up).
                     model.zoom(lines: lines)
                 } else if token.hasPrefix("drawrect:"), let main = window.contentViewController as? MainViewController {
@@ -622,6 +635,8 @@ enum DebugAutomation {
                     if let action = control.action {
                         NSApp.sendAction(action, to: control.target, from: control)
                     }
+                } else if token.hasPrefix("finderopen:"), let delegate = NSApp.delegate as? AppDelegate {
+                    delegate.application(NSApp, open: [URL(filePath: String(token.dropFirst("finderopen:".count)))])
                 } else if token.hasPrefix("cmd:") {
                     perform(Selector(String(token.dropFirst(4)) + ":"), in: window)
                 } else if token.hasPrefix("text:") {
@@ -694,7 +709,7 @@ enum DebugAutomation {
                         saveTexts(of: sheet, to: snapshot.replacingOccurrences(of: ".png", with: "-win\(index + 1)-sheet.txt"),
                                   buttons: true)
                     }
-                    if let model = other.contentView as? ModelView,
+                    if let model = other.contentView?.subviews.compactMap({ $0 as? ModelView }).first,
                        let tiff = model.snapshot().tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
                         try? rep.representation(using: .png, properties: [:])?
                             .write(to: URL(filePath: snapshot.replacingOccurrences(of: ".png", with: "-win\(index + 1)-model.png")))

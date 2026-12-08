@@ -64,6 +64,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     private let scrollView = NSTextView.scrollableTextView()
     private var textView: NSTextView { scrollView.documentView as! NSTextView }
     private var preview: QLPreviewView?
+    private weak var displayedView: NSView?
     /// Only the latest requested text or hex view is shown.
     private var loadToken = 0
     /// The highlighting of the text shown, cancelled when another text comes.
@@ -138,7 +139,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 
     func windowWillClose(_ notification: Notification) {
         highlighting?.cancel()
-        preview?.close()
+        loadToken += 1
         Self.openControllers.removeAll { $0 === self }
     }
 
@@ -152,7 +153,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         if modifiers == .command, event.shortcutCharacters == "p", let window {
             if mode == .text || mode == .hex {
                 Printing.print(textView.string, title: url.lastPathComponent, in: window)
-            } else if let view = window.contentView {
+            } else if let view = displayedView {
                 Printing.print(view, title: url.lastPathComponent, in: window)
             }
             return true
@@ -526,10 +527,29 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 
     // MARK: - Modes
 
+    /// Keep Quick Look attached so it closes automatically with the window, even in another mode.
+    private func display(_ view: NSView) {
+        guard view !== displayedView, let container = window?.contentView else { return }
+        if let preview, displayedView === preview {
+            preview.isHidden = true
+            preview.previewItem = nil
+        } else {
+            displayedView?.removeFromSuperview()
+        }
+        if view.superview == nil {
+            view.frame = container.bounds
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(view)
+        }
+        view.isHidden = false
+        displayedView = view
+    }
+
     /// `keepingPlace`: the text shown again (in another encoding) stays about where it was.
     private func show(_ mode: Mode, keepingPlace: Bool = false) {
         guard let window else { return }
         highlighting?.cancel()
+        loadToken += 1
         self.mode = mode
         textView.textContainerInset = plainInset
         updateTitle()
@@ -542,8 +562,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
             // Up to 32 MB of text: read and decoded off the main thread.
             textView.string = ""
             setWrapping(mode == .text ? wrapsLines : false)
-            window.contentView = scrollView
-            loadToken += 1
+            display(scrollView)
             let token = loadToken
             let url = self.url
             let encoding = self.encoding
@@ -590,8 +609,8 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                 preview = QLPreviewView(frame: .zero, style: .normal)
             }
             guard let preview else { return }
+            display(preview)
             preview.previewItem = url as NSURL
-            window.contentView = preview
         case .table:
             showTable()
         case .book:
@@ -599,13 +618,14 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         case .model:
             showModel()
         }
-        window.makeFirstResponder(window.contentView)
+        window.makeFirstResponder(displayedView)
     }
 
     /// An HTML file or Markdown made into a page, shown locked (see WebPreview);
     /// the text when it cannot be.
     private func showPage(_ format: String) {
-        loadToken += 1
+        textView.string = ""
+        display(scrollView)
         let token = loadToken
         let url = self.url, encoding = self.encoding
         Task {
@@ -613,13 +633,16 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
             if format == "markdown" {
                 let content = await Self.content(of: url, hex: false, encoding: encoding)
                 guard token == loadToken else { return }
-                guard let body = await SyntaxHighlighter.markdown(content.text) else { return show(.text) }
+                let body = await SyntaxHighlighter.markdown(content.text)
+                guard token == loadToken else { return }
+                guard let body else { return show(.text) }
                 page = MarkdownPage.html(body: body, title: url.deletingPathExtension().lastPathComponent)
             }
             guard token == loadToken, mode == .preview else { return }
-            guard let view = await WebPreview.make(showing: url, page: page, encoding: encoding) else { return show(.text) }
+            let view = await WebPreview.make(showing: url, page: page, encoding: encoding)
             guard token == loadToken, mode == .preview, let window else { return }
-            window.contentView = view
+            guard let view else { return show(.text) }
+            display(view)
             window.makeFirstResponder(view.firstResponderView)
         }
     }
@@ -631,8 +654,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         bookContents = []
         bookTitle = ""
         setWrapping(true)
-        window?.contentView = scrollView
-        loadToken += 1
+        display(scrollView)
         let token = loadToken
         let url = self.url
         guard let format = bookFormat else { return show(.text) }
@@ -651,7 +673,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                     controller.djvuShowsText = true
                     controller.show(.book)
                 }
-                window.contentView = pages
+                display(pages)
                 window.makeFirstResponder(pages.firstResponderView)
                 bookTitle = String(localized: "\(book.pages.count) pages")
                 updateTitle()
@@ -678,9 +700,8 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     /// it in 3D; the text or hex when it cannot be read.
     private func showModel() {
         textView.string = ""
-        window?.contentView = scrollView
+        display(scrollView)
         modelTitle = ""
-        loadToken += 1
         let token = loadToken
         let url = self.url
         guard let format = modelFormat else { return show(.text) }
@@ -690,7 +711,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
             guard token == loadToken, mode == .model, let window else { return }
             guard let model else { return show(Self.looksLikeText(url) ? .text : .hex) }
             let view = ModelView(model: model)
-            window.contentView = view
+            display(view)
             window.makeFirstResponder(view.firstResponderView)
             // 12.5 × 40 × 3, or 6E38 for sizes no one would read in digits.
             let dimensions = [model.size.x, model.size.y, model.size.z].map { value in
@@ -731,8 +752,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     /// shows it; the text instead when the file is too big or holds no table.
     private func showTable() {
         textView.string = ""
-        window?.contentView = scrollView
-        loadToken += 1
+        display(scrollView)
         let token = loadToken
         let url = self.url
         let encoding = self.encoding
@@ -747,7 +767,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
             guard token == loadToken, mode == .table, let window else { return }
             guard let table else { return show(.text) }
             let grid = TableGridView(table: table)
-            window.contentView = grid
+            display(grid)
             window.makeFirstResponder(grid.firstResponderView)
         }
     }
@@ -939,6 +959,12 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 /// Lets the Lister handle its single-key commands before the text view sees them.
 private final class ListerWindow: NSWindow {
     var keyHandler: ((NSEvent) -> Bool)?
+
+    /// The app's Close Tab shortcut (⌘W by default) closes the frontmost Lister.
+    @objc(cm_CloseCurrentTab:)
+    func closeCurrentTab(_ sender: Any?) {
+        performClose(sender)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, keyHandler?(event) == true { return }

@@ -3,6 +3,39 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: MainWindowController?
 
+    // AppKit may deliver the Finder's open event before the main window exists.
+    private var pendingFinderItems: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.compactMap { url -> URL? in
+            if url.isFileURL { return url }
+            guard url.scheme == "oricmd", url.host() == "reveal",
+                  let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.path,
+                  path.hasPrefix("/"), !path.utf8.contains(0) else { return nil }
+            return URL(filePath: path)
+        }
+        guard !files.isEmpty else { return }
+        guard let controller = mainWindowController,
+              let main = controller.window?.contentViewController as? MainViewController else {
+            pendingFinderItems.append(contentsOf: files)
+            return
+        }
+        controller.showWindow(nil)
+        let panel = main.activePanel
+        for url in files {
+            guard let item = DirectoryListing.item(atPath: url.path, named: url.lastPathComponent) else {
+                Prompt.info(String(localized: "\u{201C}\(url.path)\u{201D} was not found"), message: "", in: controller.window)
+                continue
+            }
+            if item.isFolder {
+                panel.openTab(item.url)
+            } else {
+                panel.openTab(item.url.deletingLastPathComponent(), selecting: item.name)
+            }
+        }
+        panel.focus()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // No macOS window tabs (Show Tab Bar in the Show menu, Merge All Windows…): there
         // is one main window, which would only show a bar with its single tab; the
@@ -24,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = MainWindowController()
         controller.showWindow(nil)
         mainWindowController = controller
+        application(NSApp, open: pendingFinderItems)
+        pendingFinderItems.removeAll()
         #if DEBUG
         if let window = controller.window { DebugAutomation.run(in: window) }
         #endif

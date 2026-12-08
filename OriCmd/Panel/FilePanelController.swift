@@ -94,6 +94,9 @@ final class FilePanelController: NSViewController {
         /// The server shown in the tab, with its terminal: both stay while other tabs
         /// are shown (`directory` is the local folder the tab goes back to).
         var remote: RemoteLocation?
+        var archive: ArchiveLocation?
+        var searchResults: (title: String, urls: [URL])?
+        var finderSelection: String?
         var terminal: ShellTerminalView?
         var showsTerminal = false
         var lock = Lock.none
@@ -127,6 +130,7 @@ final class FilePanelController: NSViewController {
     private var forwardHistory: [HistoryEntry] = []
 
     private(set) var tabs: [Tab]
+    private var pendingTabActivation: UUID?
     private(set) var activeTabIndex: Int
 
     /// Shows the tab bar even for a single tab, so both panels line up
@@ -426,6 +430,7 @@ final class FilePanelController: NSViewController {
 
     private func show(_ listing: Listing, of directory: URL, selecting name: String?, recordingHistory: Bool) {
         loadTask = nil
+        pendingTabActivation = nil
         let entries = listing.entries
         if searchResults != nil {
             searchResults = nil
@@ -449,6 +454,7 @@ final class FilePanelController: NSViewController {
             }
             listView.setMarked([])
         }
+        if tabs[activeTabIndex].directory != directory { tabs[activeTabIndex].finderSelection = nil }
         self.directory = directory
         self.entries = entries
         entriesOrder = listing.sortOrder
@@ -1422,9 +1428,10 @@ final class FilePanelController: NSViewController {
 
     /// Opens a tab for the local `directory` (a server is never in two tabs: from a
     /// server tab ⌘T opens the folder the tab goes back to).
-    func openTab(_ directory: URL) {
+    func openTab(_ directory: URL, selecting name: String? = nil) {
         tabs[activeTabIndex] = currentTab()
-        tabs.insert(Tab(directory: directory, sortOrder: sortOrder), at: activeTabIndex + 1)
+        let tab = Tab(directory: directory.standardizedFileURL, selectedName: name, sortOrder: sortOrder, finderSelection: name)
+        tabs.insert(tab, at: activeTabIndex + 1)
         activateTab(at: activeTabIndex + 1)
     }
 
@@ -1547,6 +1554,10 @@ final class FilePanelController: NSViewController {
     /// The active tab as it is now.
     private func currentTab() -> Tab {
         var tab = tabs[activeTabIndex]
+        // A second open event may arrive before the new tab has finished its first read.
+        guard pendingTabActivation != tab.id else { return tab }
+        tab.archive = archive
+        tab.searchResults = searchResults
         tab.directory = directory
         tab.selectedName = listView.currentItem?.name
         tab.sortOrder = sortOrder
@@ -1562,6 +1573,7 @@ final class FilePanelController: NSViewController {
     /// The terminal of the tab left keeps running there, hidden.
     private func activateTab(at index: Int) {
         activeTabIndex = index
+        pendingTabActivation = nil
         let tab = tabs[index]
         backHistory = tab.backHistory
         forwardHistory = tab.forwardHistory
@@ -1592,8 +1604,28 @@ final class FilePanelController: NSViewController {
             if tab.terminal == nil, tab.showsTerminal {
                 openTerminal(focusing: false)
             }
+        } else if let location = tab.archive {
+            clearRemote()
+            searchResults = nil
+            watcher = nil
+            directory = tab.directory
+            archive = location
+            listView.setMarked([])
+            panelView.pathBar.showsMask = true
+            loadGeneration += 1
+            loadTask?.cancel()
+            loadTask = nil
+            panelView.setLoading(false)
+            showArchiveFolder(selecting: tab.selectedName)
+            reopenArchive(location, selecting: tab.selectedName)
+        } else if let results = tab.searchResults {
+            clearRemote()
+            showSearchResults(results.urls, root: tab.directory, title: results.title, selecting: tab.selectedName)
         } else {
             clearRemote()
+            pendingTabActivation = tab.id
+            listView.setMarked([])
+            isBranchView = false
             // A tab locked with folder changes allowed comes back to its folder.
             if tab.lock == .allowsChanges, let locked = tab.lockedDirectory, locked != tab.directory.standardizedFileURL {
                 load(locked, recordingHistory: false)
@@ -1825,6 +1857,12 @@ final class FilePanelController: NSViewController {
         }
         if let onlyNames {
             items = items.filter { onlyNames.contains($0.name) }
+        }
+        let tab = tabs[activeTabIndex]
+        if let reveal = tab.finderSelection, tab.directory == directory, archive == nil, remote == nil, searchResults == nil,
+           !items.contains(where: { $0.name == reveal }), entries.contains(where: { $0.name == reveal }) {
+            let visible = Set(items.map(\.name))
+            items = entries.filter { $0.name == reveal || visible.contains($0.name) }
         }
         if archive != nil || searchResults != nil || remote != nil || directory.path != "/" {
             items.insert(.parent(of: directory), at: 0)
