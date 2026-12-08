@@ -57,6 +57,31 @@ final class FilePanelController: NSViewController {
         func path(of name: String) -> String {
             folder.isEmpty ? name : folder + "/" + name
         }
+
+        func extractToTemporaryFolder(_ name: String, in window: NSWindow?) async -> URL? {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "OriCmd-\(UUID().uuidString)")
+            let path = self.path(of: name)
+            do {
+                let password = try await ArchivePasswords.password(
+                    for: url, entries: ArchivePasswords.entries(entries, at: [path]), in: window)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                do {
+                    try await ArchiveReader.extract(url, paths: [path], base: self.folder, to: folder,
+                                                    password: password, progress: TransferProgress())
+                } catch let error as ArchiveError where error.kind == .wrongPassword {
+                    ArchivePasswords.forget(url)
+                    throw error
+                }
+                return folder.appending(path: name)
+            } catch is CancellationError {
+                try? FileManager.default.removeItem(at: folder)
+                return nil
+            } catch {
+                try? FileManager.default.removeItem(at: folder)
+                Prompt.error(String(localized: "Cannot unpack \u{201C}\(name)\u{201D}"), error, in: window)
+                return nil
+            }
+        }
     }
 
     /// The archive an archive inside it was opened from, and that one's name there.
@@ -1240,28 +1265,7 @@ final class FilePanelController: NSViewController {
     /// Extracts one entry of the archive into a new temporary folder.
     private func extractToTemporaryFolder(_ item: FileItem) async -> URL? {
         guard let archive else { return nil }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "OriCmd-\(UUID().uuidString)")
-        let path = archive.path(of: item.name)
-        do {
-            let password = try await ArchivePasswords.password(
-                for: archive.url, entries: ArchivePasswords.entries(archive.entries, at: [path]), in: view.window)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            do {
-                try await ArchiveReader.extract(archive.url, paths: [path], base: archive.folder, to: folder,
-                                                password: password, progress: TransferProgress())
-            } catch let error as ArchiveError where error.kind == .wrongPassword {
-                ArchivePasswords.forget(archive.url)
-                throw error
-            }
-            return folder.appending(path: item.name)
-        } catch is CancellationError {
-            try? FileManager.default.removeItem(at: folder)
-            return nil
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            Prompt.error(String(localized: "Cannot unpack \u{201C}\(item.name)\u{201D}"), error, in: view.window)
-            return nil
-        }
+        return await archive.extractToTemporaryFolder(item.name, in: view.window)
     }
 
     /// Refuses changes inside archives that cannot be written (rar, iso, …).

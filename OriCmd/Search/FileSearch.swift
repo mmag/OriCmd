@@ -3,6 +3,21 @@ import CryptoKit
 import Foundation
 import os
 
+/// A content search that can be repeated in the viewer.
+nonisolated struct ContentSearch {
+    let text: String
+    let caseSensitive: Bool
+    let isRegex: Bool
+    let isHex: Bool
+    var wholeWords = false
+
+    var regexPattern: String? {
+        guard isRegex || wholeWords else { return nil }
+        let pattern = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
+        return wholeWords ? "\\b(?:\(pattern))\\b" : pattern
+    }
+}
+
 /// Recursive file search by mask and, optionally, by contained text, the date,
 /// the size and attributes. Runs on a background thread; the UI polls `snapshot`
 /// for results.
@@ -34,6 +49,11 @@ nonisolated final class FileSearch: Sendable {
         var encodings: [TextEncoding] = [.utf8]
         /// `text` is bytes in hex ("50 4B 03 04"), looked for as they are.
         var isHex = false
+
+        var contentSearch: ContentSearch {
+            ContentSearch(text: text, caseSensitive: caseSensitive, isRegex: textIsRegex, isHex: isHex, wholeWords: wholeWords)
+        }
+
         /// Only files that have the same name, size or contents as another one found.
         var duplicates: Duplicates?
         /// Also inside archives (by their names: zip, tar.gz, 7z…); not when looking
@@ -45,12 +65,13 @@ nonisolated final class FileSearch: Sendable {
     }
 
     /// A file or folder found: on disk, or inside the archive `url` at `entry`.
-    struct Found: Sendable, Hashable {
+    struct Found: Sendable {
         let url: URL
-        var entry: String?
+        var entry: ArchiveEntry?
+        var encoding: TextEncoding = .automatic
 
         /// "…/archive.zip/folder/file.txt" for an entry.
-        var path: String { entry.map { url.path + "/" + $0 } ?? url.path }
+        var path: String { entry.map { url.path + "/" + $0.path } ?? url.path }
     }
 
     struct Duplicates: Sendable {
@@ -155,6 +176,7 @@ nonisolated final class FileSearch: Sendable {
         let name: String
         let size: Int64
         let file: [UInt64]
+        let encoding: TextEncoding
         let index: Int
     }
 
@@ -185,12 +207,13 @@ nonisolated final class FileSearch: Sendable {
         let isRegular = info.st_mode & S_IFMT == S_IFREG
             || (isLink && stat(url.path, &target) == 0 && target.st_mode & S_IFMT == S_IFREG)
         let file = isRegular ? (isLink ? target : info) : nil
-        if matches(Item(name: name, info, file: file)) && matchesText(url, isRegular: isRegular) {
+        if matches(Item(name: name, info, file: file)),
+           let encoding = resultEncoding(for: isRegular ? try? Data(contentsOf: url, options: .alwaysMapped) : nil) {
             if query.duplicates == nil {
-                state.withLock { $0.found.append(Found(url: url)) }
+                state.withLock { $0.found.append(Found(url: url, encoding: encoding)) }
             } else if info.st_mode & S_IFMT == S_IFREG {
                 candidates.append(Candidate(url: url, name: name, size: Int64(info.st_size),
-                                            file: [UInt64(info.st_dev), info.st_ino], index: candidates.count))
+                                            file: [UInt64(info.st_dev), info.st_ino], encoding: encoding, index: candidates.count))
             }
         }
         state.withLock { $0.scannedCount += 1 }
@@ -271,11 +294,9 @@ nonisolated final class FileSearch: Sendable {
             text != nil && matches(Item(entry))
         }, visit: { entry, data in
             if isCancelled { return false }
-            let found = matches(Item(entry)) && (text.map { text in
-                !entry.isDirectory && data.map { text.matches($0) != query.notContaining } ?? false
-            } ?? true)
+            let encoding = matches(Item(entry)) ? resultEncoding(for: entry.isDirectory ? nil : data) : nil
             state.withLock {
-                if found { $0.found.append(Found(url: url, entry: entry.path)) }
+                if let encoding { $0.found.append(Found(url: url, entry: entry, encoding: encoding)) }
                 $0.scannedCount += 1
             }
             return true
@@ -301,7 +322,7 @@ nonisolated final class FileSearch: Sendable {
             // Files alike as far as their beginning: the rest is compared for the bigger ones.
             groups = split(groups) { $0.size <= Self.headSize ? Data() : digest($0.url, limit: nil) }
         }
-        return groups.sorted { $0[0].index < $1[0].index }.map { $0.map { Found(url: $0.url) } }
+        return groups.sorted { $0[0].index < $1[0].index }.map { $0.map { Found(url: $0.url, encoding: $0.encoding) } }
     }
 
     /// Splits each group by `key` (nil: the file is left out), keeping the groups
@@ -400,11 +421,13 @@ nonisolated final class FileSearch: Sendable {
 
     /// Only regular files have a text; one that cannot be read (or is too big)
     /// neither contains the text nor goes without it.
-    private func matchesText(_ url: URL, isRegular: Bool) -> Bool {
-        guard let text else { return true }
-        guard isRegular, let data = try? Data(contentsOf: url, options: .alwaysMapped),
-              data.count <= Self.textSearchLimit else { return false }
-        return text.matches(data) != query.notContaining
+    /// Nil excludes the file. A name-only search never reads its contents.
+    private func resultEncoding(for contents: @autoclosure () -> Data?) -> TextEncoding? {
+        guard let text else { return .automatic }
+        guard let data = contents(), data.count <= Self.textSearchLimit else { return nil }
+        let encoding = text.matchingEncoding(in: data)
+        if query.notContaining { return encoding == nil ? .automatic : nil }
+        return encoding
     }
 }
 
@@ -414,7 +437,7 @@ nonisolated final class FileSearch: Sendable {
 nonisolated private struct TextMatcher: @unchecked Sendable {
     // @unchecked: NSRegularExpression is immutable and may be used from any thread.
     private enum Kind {
-        case bytes([Data])
+        case bytes([(encoding: TextEncoding, needle: Data)])
         case caseInsensitive(String)
         case regex(NSRegularExpression)
     }
@@ -426,29 +449,30 @@ nonisolated private struct TextMatcher: @unchecked Sendable {
         encodings = query.encodings
         if query.isHex {
             guard let bytes = Self.bytes(hex: query.text) else { throw .hex }
-            kind = .bytes([bytes])
-        } else if query.textIsRegex || query.wholeWords {
-            let pattern = query.textIsRegex ? query.text : NSRegularExpression.escapedPattern(for: query.text)
-            guard let regex = try? NSRegularExpression(pattern: query.wholeWords ? "\\b(?:\(pattern))\\b" : pattern,
+            kind = .bytes([(.automatic, bytes)])
+        } else if let pattern = query.contentSearch.regexPattern {
+            guard let regex = try? NSRegularExpression(pattern: pattern,
                                                        options: query.caseSensitive ? [] : .caseInsensitive) else {
                 throw .textRegex
             }
             kind = .regex(regex)
         } else if query.caseSensitive {
-            kind = .bytes(query.encodings.flatMap { TextDecoding.encoded(query.text, as: $0) })
+            kind = .bytes(query.encodings.flatMap { encoding in
+                TextDecoding.encoded(query.text, as: encoding).map { (encoding, $0) }
+            })
         } else {
             kind = .caseInsensitive(query.text)
         }
     }
 
-    func matches(_ data: Data) -> Bool {
+    func matchingEncoding(in data: Data) -> TextEncoding? {
         switch kind {
         case .bytes(let sequences):
-            return sequences.contains { data.range(of: $0) != nil }
+            return sequences.first { data.range(of: $0.needle) != nil }?.encoding
         case .caseInsensitive(let text):
-            return encodings.contains { TextDecoding.decode(data, as: $0).text.range(of: text, options: .caseInsensitive) != nil }
+            return encodings.first { TextDecoding.decode(data, as: $0).text.range(of: text, options: .caseInsensitive) != nil }
         case .regex(let regex):
-            return encodings.contains { encoding in
+            return encodings.first { encoding in
                 let text = TextDecoding.decode(data, as: encoding).text
                 return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
             }

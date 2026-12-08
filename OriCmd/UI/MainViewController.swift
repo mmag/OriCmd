@@ -1035,7 +1035,7 @@ extension MainViewController: NSMenuItemValidation {
     func searchFor(_ sender: Any?) {
         FindFilesWindowController.show(searchingIn: activePanel.directory, goTo: { [weak self] found in
             guard let self else { return }
-            if let entry = found.entry {
+            if let entry = found.entry?.path {
                 activePanel.openArchive(found.url, folder: (entry as NSString).deletingLastPathComponent,
                                         selecting: (entry as NSString).lastPathComponent)
             } else {

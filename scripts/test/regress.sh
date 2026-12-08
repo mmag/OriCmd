@@ -1015,6 +1015,29 @@ check "Find Files: a folder in an archive" "[ \"\$(archfound afolder)\" = 'archi
 archfind agoto "set:findMask=inside.txt set:findArchives=on" "click:Go_to_File wait wait wait"
 check "Find Files: Go to File opens the archive at the entry" "panels agoto | grep -q '^left\*: .*/arch/archive-test.zip/alpha | cursor: inside.txt'"
 
+# F3 in Find Files opens the selected result. F3 in Lister repeats that search.
+V=$L/find-view
+mkdir -p "$V"
+printf 'keyboard key KEY42 key42 Key7\n' > "$V/sample.md"
+(cd "$V" && zip -q files.zip sample.md)
+viewResult() { run "$1" "alt+f7 wait set:findIn=$PWD/$V set:findMask=sample.md $2 click:Start_Search wait wait wait $3"; }
+viewResult fvname "" "f3 wait wait"
+check "Find Files: F3 views a name-only result" "grep -Fl 'keyboard key KEY42 key42 Key7' build/shots/reg-fvname-win*.txt | grep -q ."
+viewResult fvtext "set:findText=key set:findWholeWords=on" "set:findText=changed f3 f3 wait"
+check "Find Files: F3 uses the original whole-word query on the first press" "grep -Fqx '[selected: key]' build/shots/reg-fvtext-win*.txt"
+viewResult fvregex "set:findText=Key[0-9]+ set:findTextRegex=on" "f3 wait f3 f3 wait"
+check "Find Files: repeated F3 selects the next regex match" "grep -Fqx '[selected: key42]' build/shots/reg-fvregex-win*.txt"
+viewResult fvback "" "f3 wait escape wait"
+check "Find Files: closing the viewer returns to results" "grep -Fq '[row] $PWD/$V/sample.md' build/shots/reg-fvback-win1.txt && [ ! -f build/shots/reg-fvback-win2.txt ]"
+viewResult fvarchive "set:findText=KEY42 set:findCase=on set:findArchives=on" "f3 wait wait f3 wait"
+check "Find Files: F3 views and searches the actual archive entry" "grep -Fl 'files.zip/sample.md' build/shots/reg-fvarchive-win*.txt | xargs grep -Fqx '[selected: KEY42]'"
+
+printf 'окно бар\n' | iconv -f UTF-8 -t CP866 > "$V/dos.txt"
+viewResult fvencoding "set:findMask=dos.txt set:findText=бар set:findEncoding=All_of_them" "f3 f3 wait"
+check "Find Files: viewer uses the matching encoding from an all-encodings search" "grep -Fqx '[selected: бар]' build/shots/reg-fvencoding-win*.txt"
+viewResult fvhex "set:findEncoding=Hex set:findText=6B_65_79" "f3 f3 wait"
+check "Find Files: F3 selects the matched bytes in the hex dump" "grep -Fqx '[selected: 6B 65 79]' build/shots/reg-fvhex-win*.txt"
+
 # Find Files with the Spotlight index: the files come from the index (only those
 # named so are looked at), by the subfolder levels too. Skipped without indexing.
 if mdutil -s / 2>/dev/null | grep -q 'Indexing enabled'; then

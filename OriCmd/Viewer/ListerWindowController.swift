@@ -71,22 +71,16 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     private var highlighting: Task<Void, Never>?
     /// The text shown is laid out by the formatting (F), not as in the file.
     private var isFormatted = false
-    /// Shift+F7's search (F3 / Shift+F3 repeat it); nil: the find bar's.
-    private var search: Search?
-    /// A search in hex waiting for the hex dump to be shown.
-    private var pendingSearch: (forward: Bool, Void)?
-
-    private struct Search {
-        let text: String
-        let caseSensitive: Bool
-        let isRegex: Bool
-        let isHex: Bool
-    }
+    /// Shift+F7 or the search that found this file. F3 repeats it in this window.
+    private var search: ContentSearch?
+    private var isLoadingText = false
+    private var pendingSearchForward: Bool?
 
     /// Shows `url`; N / P step through `siblings` (the other files of its folder).
     /// `title` replaces the path in the window title (for files from servers and archives).
-    static func show(_ url: URL, siblings: [URL] = [], title: String? = nil) {
-        let controller = ListerWindowController(url: url, siblings: siblings)
+    static func show(_ url: URL, siblings: [URL] = [], title: String? = nil,
+                     search: ContentSearch? = nil, encoding: TextEncoding = .automatic) {
+        let controller = ListerWindowController(url: url, siblings: siblings, search: search, encoding: encoding)
         if let title {
             controller.shownPath = title
             controller.updateTitle()
@@ -95,7 +89,9 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         controller.showWindow(nil)
     }
 
-    private init(url: URL, siblings: [URL]) {
+    private init(url: URL, siblings: [URL], search: ContentSearch?, encoding: TextEncoding) {
+        self.search = search
+        self.encoding = encoding
         self.url = url
         self.siblings = siblings
         shownPath = url.path
@@ -117,7 +113,11 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
         textView.font = textFont
-        show(Self.defaultMode(for: url))
+        if let search {
+            show(search.isHex ? .hex : .text, useFormatting: false)
+        } else {
+            show(Self.defaultMode(for: url))
+        }
         updateTitle()
         window.keyHandler = { [weak self] event in self?.handleKey(event) ?? false }
     }
@@ -190,7 +190,14 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 
     private func find(_ action: NSTextFinder.Action) {
         guard mode != .preview, mode != .model else { return }
-        if action == .showFindInterface { search = nil }
+        if action == .showFindInterface {
+            if let search {
+                let pasteboard = NSPasteboard(name: .find)
+                pasteboard.clearContents()
+                pasteboard.setString(search.text, forType: .string)
+            }
+            search = nil
+        }
         // Tables are searched as text, DjVu pages in their text layer.
         if mode == .table { show(.text) }
         if mode == .book, bookFormat == "djvu", !djvuShowsText {
@@ -213,6 +220,8 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         field.widthAnchor.constraint(equalToConstant: 360).isActive = true
         let caseBox = NSButton(checkboxWithTitle: String(localized: "Case sensitive"), target: nil, action: nil)
         let regexBox = NSButton(checkboxWithTitle: String(localized: "Regular expression"), target: nil, action: nil)
+        let wordsBox = NSButton(checkboxWithTitle: String(localized: "Whole words"), target: nil, action: nil)
+        wordsBox.state = search?.wholeWords == true ? .on : .off
         let hexBox = NSButton(checkboxWithTitle: String(localized: "Hex (bytes)"), target: nil, action: nil)
         caseBox.state = search?.caseSensitive == true ? .on : .off
         regexBox.state = search?.isRegex == true ? .on : .off
@@ -221,7 +230,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                              (hexBox, "listerFindHex")] as [(NSView, String)] {
             view.identifier = NSUserInterfaceItemIdentifier(name)
         }
-        let options = NSStackView(views: [caseBox, regexBox, hexBox])
+        let options = NSStackView(views: [caseBox, wordsBox, regexBox, hexBox])
         let stack = NSStackView(views: [field, options])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -235,8 +244,9 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn, !field.stringValue.isEmpty else { return }
-            search = Search(text: field.stringValue, caseSensitive: caseBox.state == .on,
-                            isRegex: regexBox.state == .on && hexBox.state != .on, isHex: hexBox.state == .on)
+            search = ContentSearch(text: field.stringValue, caseSensitive: caseBox.state == .on,
+                                   isRegex: regexBox.state == .on && hexBox.state != .on, isHex: hexBox.state == .on,
+                                   wholeWords: wordsBox.state == .on && hexBox.state != .on)
             findAgain(forward: true)
         }
     }
@@ -245,22 +255,24 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     /// there is none further on; a beep when there is none at all.
     private func findAgain(forward: Bool) {
         guard let search else { return }
+        if search.isHex && mode != .hex {
+            show(.hex)
+        } else if !search.isHex && (mode == .table || mode == .model || mode == .preview) {
+            show(.text)
+        }
+        if isLoadingText {
+            pendingSearchForward = forward
+            return
+        }
         if search.isHex {
-            guard mode == .hex else {
-                // Found in the hex dump, once it is shown.
-                pendingSearch = (forward, ())
-                show(.hex)
-                return
-            }
             findBytes(search, forward: forward)
             return
         }
-        if mode == .table { show(.text) }
         let text = textView.string as NSString
         let selection = textView.selectedRange()
         let found: NSRange?
-        if search.isRegex {
-            guard let regex = try? NSRegularExpression(pattern: search.text,
+        if let pattern = search.regexPattern {
+            guard let regex = try? NSRegularExpression(pattern: pattern,
                                                        options: search.caseSensitive ? [] : .caseInsensitive) else {
                 NSSound.beep()
                 return
@@ -289,7 +301,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 
     /// Bytes looked for in the file (as much of it as the hex dump shows) and
     /// selected in the dump: 16 bytes a line, each byte 3 characters after the offset.
-    private func findBytes(_ search: Search, forward: Bool) {
+    private func findBytes(_ search: ContentSearch, forward: Bool) {
         let digits = search.text.filter { !$0.isWhitespace }
         guard !digits.isEmpty, digits.count.isMultiple(of: 2) else {
             NSSound.beep()
@@ -546,11 +558,13 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     }
 
     /// `keepingPlace`: the text shown again (in another encoding) stays about where it was.
-    private func show(_ mode: Mode, keepingPlace: Bool = false) {
+    private func show(_ mode: Mode, keepingPlace: Bool = false, useFormatting: Bool = true) {
         guard let window else { return }
         highlighting?.cancel()
         loadToken += 1
         self.mode = mode
+        isLoadingText = mode == .hex || mode == .text
+        pendingSearchForward = nil
         textView.textContainerInset = plainInset
         updateTitle()
         switch mode {
@@ -572,7 +586,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                 guard token == loadToken else { return }
                 var text = content.text
                 // Laid out in the helper service (F); as in the file when it cannot be.
-                if mode == .text, Self.formats, let language = Self.formatLanguage(for: url),
+                if mode == .text, useFormatting, Self.formats, let language = Self.formatLanguage(for: url),
                    let formatted = await SyntaxHighlighter.format(text, language: language) {
                     guard token == loadToken else { return }
                     text = formatted
@@ -580,10 +594,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                 }
                 textView.string = text
                 makePlain()
-                if mode == .hex, let pending = pendingSearch, let search {
-                    pendingSearch = nil
-                    findBytes(search, forward: pending.forward)
-                }
+                isLoadingText = false
                 if let name = content.encoding {
                     encodingName = name
                 }
@@ -598,6 +609,10 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
                         let rect = textView.convert(window.convertFromScreen(onScreen), from: nil)
                         textView.scroll(NSPoint(x: 0, y: rect.minY))
                     }
+                }
+                if let forward = pendingSearchForward {
+                    pendingSearchForward = nil
+                    findAgain(forward: forward)
                 }
             }
         case .preview:

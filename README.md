@@ -292,6 +292,10 @@ that takes more than 5 seconds is stopped (the text stays plain).
 
 #### Find Files (`Alt+F7`)
 
+Press `F3` on a result to open the file in the viewer. If you searched by content,
+press `F3` again to select the first match, then again for the next. `Esc` returns
+to the search results.
+
 - **General:** masks (`*.txt;*.md`) or a regular expression for the name; the
   folder and how many levels of subfolders; the text — case-sensitive or not,
   whole words, a regular expression, or files *not* containing it — in UTF-8,
