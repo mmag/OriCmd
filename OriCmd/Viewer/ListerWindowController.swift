@@ -981,6 +981,15 @@ private final class ListerWindow: NSWindow {
         performClose(sender)
     }
 
+    /// Handle the viewer's Command shortcuts before AppKit offers them to text views or the main menu.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.modifierFlags.contains(.command), attachedSheet == nil else {
+            return super.performKeyEquivalent(with: event)
+        }
+        if keyHandler?(event) == true { return true }
+        return super.performKeyEquivalent(with: event.latinized ?? event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, keyHandler?(event) == true { return }
         super.sendEvent(event)

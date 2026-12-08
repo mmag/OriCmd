@@ -1249,8 +1249,8 @@ check "Multi-Rename: names edited one by one" "[ \"\$(rows redit)\" = '[row] fil
 scripts/test/mkdata.sh
 cprep() { printf 'a\nb\nc\n' > $L/c1.txt; printf 'a\nB\nc\n' > $L/c2.txt; printf 'one\r\ntwo\r\n' > $L/w1.txt; printf 'one\r\nTWO\r\nthree\r\n' > $L/w2.txt; }
 compare() { echo "plus wait cmd+a text:$1 enter wait cmd:cm_CompareFilesByContent wait wait"; }
-cprep; run crt "$(compare 'c?.txt') click:Copy_to_Right_→ wait click:Save wait"
-check "Compare: a difference copied to the right and saved" "[ \"\$(cat $L/c2.txt)\" = \"\$(printf 'a\nb\nc')\" ]"
+cprep; run crt "$(compare 'c?.txt') click:Copy_to_Right_→ wait ru+cmd+s wait"
+check "Compare: Russian Cmd+S saves a difference copied to the right" "[ \"\$(cat $L/c2.txt)\" = \"\$(printf 'a\nb\nc')\" ]"
 cprep; run clt "$(compare 'c?.txt') click:←_Copy_to_Left wait click:Save wait"
 check "Compare: a difference copied to the left and saved" "[ \"\$(cat $L/c1.txt)\" = \"\$(printf 'a\nB\nc')\" ]"
 cprep; run ced "$(compare 'c?.txt') click:Edit_Line… wait set:compareLeftLine=X click:OK wait click:Save wait"
@@ -1339,6 +1339,28 @@ run lcase "alt+f wait text:ind escape f3 wait wait shift+f7 wait set:listerFind=
 check "Lister: case sensitive, not found" "[ -z \"\$(selected lcase)\" ]"
 run lhex "alt+a wait text:rchive-t escape f3 wait wait 1 wait shift+f7 wait set:listerFind=50_4B_03_04 set:listerFindHex=on enter wait wait"
 check "Lister: bytes in hex found in the hex dump" "[ \"\$(selected lhex)\" = '50 4B 03 04' ]"
+
+# Shortcuts use physical keys in the viewer, menus and panels; editable text uses the active layout.
+scripts/test/mkdata.sh
+printf 'alpha фокус alpha\n' > "$L/layout.txt"
+layoutView="alt+l wait text:ayout escape f3 wait wait"
+run layoutfind "$layoutView ru+cmd+f wait text:фокус enter wait"
+check "Russian Cmd+F searches inside the viewer" "grep -Fqx '[selected: фокус]' build/shots/reg-layoutfind-win1.txt && [ ! -e build/shots/reg-layoutfind-win2.txt ]"
+run layoutprint "$layoutView ru+cmd+p wait"
+check "Russian Cmd+P prints the viewed file" "cmp -s '$L/layout.txt' build/shots/reg-layoutprint-print.txt"
+run layoutlatin "$layoutView fr+a wait"
+check "French A key chooses the viewer's ANSI encoding" "head -1 build/shots/reg-layoutlatin-win1.txt | grep -q 'Windows-1251$'"
+run layoutclose "$layoutView fr+cmd+w wait"
+check "French Cmd+W closes the viewer" "[ -f build/shots/reg-layoutclose.png ] && [ ! -f build/shots/reg-layoutclose-win1.txt ]"
+run layoutpanel "ru+cmd+f wait"
+check "Russian Cmd+F opens Find Files from a panel" "grep -Fxq 'Find Files' build/shots/reg-layoutpanel-win1.txt"
+run layoutfield "ru+cmd+f wait set:findMask=unused fr+cmd+a ru+f wait"
+check "Command-A replaces the field contents; an unmodified Russian key types Cyrillic" "grep -Fxq 'а' build/shots/reg-layoutfield-win1.txt"
+
+run layoutmkdir "ru+cmd+shift+n wait text:layout-folder enter wait"
+check "Russian Cmd+Shift+N runs the panel shortcut" "[ -d '$L/layout-folder' ]"
+run layoutcopy "alt+l wait text:ayout.txt escape ru+ctrl+c tab ru+ctrl+v wait wait"
+check "Russian Ctrl+C and Ctrl+V copy the selected file between panels" "cmp -s '$L/layout.txt' '$R/layout.txt'"
 
 # Printing (a test run writes what would be printed to -print.txt): the file list,
 # with the subfolders' files, a text file (its encoding read), the Lister's text.

@@ -29,7 +29,7 @@ real keyboard and mouse, so working elsewhere meanwhile changes nothing.
   a date `2026-01-31`), `click:` also chooses a tab; the rows of a table drawn by
   cells (Find Files results) go to the window's `.txt` as `[row] …` lines.
   Modifiers: `cmd+`, `shift+`, `alt+`, `ctrl+`, `num+`; `ru+` types the key as the
-  Russian layout would (`ru+ctrl+d` sends "в" with the D key code).
+  Russian layout would (`ru+ctrl+d` sends "в" with the D key code). Use `fr+` for French AZERTY.
 - `regress.sh` — plays the main file operations and checks the results on disk.
 - `../screenshots.sh` — regenerates the README screenshots (`docs/screenshots/{en,ru}`) on demo
   folders from `../mkdemo.sh`; `ORICMD_DEMO=1` hides all volumes but the startup disk.

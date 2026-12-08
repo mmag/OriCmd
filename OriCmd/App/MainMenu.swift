@@ -248,6 +248,8 @@ enum MainMenu {
         _ modifiers: NSEvent.ModifierFlags = .command
     ) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        // ShortcutMenu already translates physical keys, including customized shortcuts.
+        item.allowsAutomaticKeyEquivalentLocalization = false
         item.keyEquivalentModifierMask = modifiers
         return item
     }

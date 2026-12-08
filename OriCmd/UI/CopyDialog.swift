@@ -538,6 +538,11 @@ extension CopyDialog: NSComboBoxDelegate {
 private final class CopyDialogPanel: NSPanel {
     var keyHandler: ((NSEvent) -> Bool)?
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, keyHandler?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, keyHandler?(event) == true { return }
         super.sendEvent(event)

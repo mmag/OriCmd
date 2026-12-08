@@ -922,9 +922,9 @@ final class FileListView: NSView {
             tryToPerform(Command.directoryHistory.selector, with: self)
         case (.upArrow?, [.control]), (.upArrow?, [.command, .option]):
             tryToPerform(Command.openDirInNewTab.selector, with: self)
-        case (nil, [.option]) where ["+", "=", "-"].contains(event.charactersIgnoringModifiers ?? ""):
+        case (nil, [.option]) where ["+", "=", "-"].contains(event.shortcutCharacters ?? ""):
             // Total Commander's Alt+Num+ / Alt+Num−.
-            let select = event.charactersIgnoringModifiers != "-"
+            let select = event.shortcutCharacters != "-"
             tryToPerform(select ? Command.selectCurrentExtension.selector : Command.unselectCurrentExtension.selector,
                          with: self)
         case (nil, [.option]), (nil, [.control, .option]):

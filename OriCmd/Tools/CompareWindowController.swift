@@ -630,6 +630,11 @@ extension CompareWindowController: NSTableViewDataSource, NSTableViewDelegate {
 private final class CompareWindow: NSWindow {
     var keyHandler: ((NSEvent) -> Bool)?
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // The Save button belongs to this window and has its own Command-S equivalent.
+        super.performKeyEquivalent(with: event.latinized ?? event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, keyHandler?(event) == true { return }
         super.sendEvent(event)

@@ -881,8 +881,6 @@ enum DebugAutomation {
     /// Delivers a keystroke the way AppKit does: window key equivalents
     /// (default buttons), then menu key equivalents, then `keyDown`.
     private static func play(_ stroke: KeyStroke, in window: NSWindow) {
-        KeyboardLayout.simulatesNonLatinLayout = stroke.isRussian
-        defer { KeyboardLayout.simulatesNonLatinLayout = false }
         let target = topmost(window)
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
@@ -912,7 +910,7 @@ enum DebugAutomation {
                 if !isReturn || target.firstResponder is NSTextView, !toWebView,
                    target.performKeyEquivalent(with: event) { break }
                 if target.attachedSheet == nil, target.sheetParent == nil,
-                   performMenuShortcut(event, in: target) || event.latinized.map({ performMenuShortcut($0, in: target) }) == true {
+                   performMenuShortcut(event.latinized ?? event, in: target) {
                     break
                 }
             }
@@ -962,7 +960,7 @@ enum DebugAutomation {
         func find(in menu: NSMenu) -> NSMenuItem? {
             for item in menu.items {
                 if let submenu = item.submenu, let found = find(in: submenu) { return found }
-                if item.keyEquivalent == event.charactersIgnoringModifiers,
+                if item.keyEquivalent.lowercased() == event.charactersIgnoringModifiers?.lowercased(),
                    item.keyEquivalentModifierMask == modifiers,
                    !item.isHidden || item.allowsKeyEquivalentWhenHidden {
                     return item
@@ -1090,8 +1088,6 @@ private struct KeyStroke {
     var charactersIgnoringModifiers: String
     var keyCode: UInt16
     var modifiers: NSEvent.ModifierFlags = []
-    /// Typed with the Russian layout active ("ru+").
-    var isRussian = false
 
     init(characters: String, keyCode: UInt16) {
         self.characters = characters
@@ -1133,7 +1129,7 @@ private struct KeyStroke {
         var parts = token.lowercased().split(separator: "+").map(String.init)
         guard let key = parts.popLast() else { return nil }
         var modifiers: NSEvent.ModifierFlags = []
-        var russian = false
+        var layoutID: String?
         for part in parts {
             switch part {
             case "cmd": modifiers.insert(.command)
@@ -1141,7 +1137,8 @@ private struct KeyStroke {
             case "alt", "opt": modifiers.insert(.option)
             case "ctrl": modifiers.insert(.control)
             case "num": modifiers.insert(.numericPad)
-            case "ru": russian = true
+            case "ru": layoutID = "com.apple.keylayout.RussianWin"
+            case "fr": layoutID = "com.apple.keylayout.French"
             default: return nil
             }
         }
@@ -1154,11 +1151,10 @@ private struct KeyStroke {
             self.init(characters: key, keyCode: Self.keyCodes[Character(key)] ?? 0)
             // "ru+ctrl+d": the same key typed with the Russian – PC layout active ("в";
             // "`" is "]" there on ISO keyboards, "ё" on ANSI ones).
-            if russian, let typed = KeyboardLayout.character(keyCode: keyCode, onLayout: "com.apple.keylayout.RussianWin")
-                ?? Self.russian[Character(key)].map(String.init) {
+            if let layoutID, let typed = KeyboardLayout.character(keyCode: keyCode, shift: modifiers.contains(.shift), onLayout: layoutID)
+                ?? (layoutID == "com.apple.keylayout.RussianWin" ? Self.russian[Character(key)].map(String.init) : nil) {
                 characters = typed
                 charactersIgnoringModifiers = typed
-                isRussian = true
             }
         } else {
             return nil
