@@ -73,7 +73,7 @@ with OriCmd → Check for Updates… it looks for the latest release on GitHub,
 downloads the image, replaces the app and relaunches. Updates are not
 quarantined, so there is no need to allow the app again.
 
-Enable **OriCmd Finder** in the macOS Finder extension settings. Right-click a file or folder and choose **Open Folder in OriCmd** to open a new tab in the active panel. For a file, the tab opens its parent folder with the cursor on the file. Right-click the background of a Finder window to open its current folder.
+In Finder, right-click a file or folder and choose **Services → Open Folder in OriCmd**. A folder opens in a new tab in the active panel. For a file, the tab opens its parent folder with the cursor on the file.
 
 ## Building
 

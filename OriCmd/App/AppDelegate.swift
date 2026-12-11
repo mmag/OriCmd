@@ -6,6 +6,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // AppKit may deliver the Finder's open event before the main window exists.
     private var pendingFinderItems: [URL] = []
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.servicesProvider = self
+    }
+
+    @objc func openFolderInOriCmd(_ pasteboard: NSPasteboard, userData: String?,
+                                  error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        var urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        if urls.isEmpty, let paths = pasteboard.propertyList(forType: .init("NSFilenamesPboardType")) as? [String] {
+            urls = paths.filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
+        }
+        guard !urls.isEmpty else {
+            error.pointee = String(localized: "Select a file or folder in Finder.") as NSString
+            return
+        }
+        openFinderItems(urls)
+        NSApp.activate()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.compactMap { url -> URL? in
             if url.isFileURL { return url }
@@ -14,6 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   path.hasPrefix("/"), !path.utf8.contains(0) else { return nil }
             return URL(filePath: path)
         }
+        openFinderItems(files)
+    }
+
+    private func openFinderItems(_ files: [URL]) {
         guard !files.isEmpty else { return }
         guard let controller = mainWindowController,
               let main = controller.window?.contentViewController as? MainViewController else {
@@ -57,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = MainWindowController()
         controller.showWindow(nil)
         mainWindowController = controller
-        application(NSApp, open: pendingFinderItems)
+        openFinderItems(pendingFinderItems)
         pendingFinderItems.removeAll()
         #if DEBUG
         if let window = controller.window { DebugAutomation.run(in: window) }

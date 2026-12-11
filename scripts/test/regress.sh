@@ -889,7 +889,7 @@ check "Returning from a Finder tab restores the archive" "panels finderarchive |
 run finderrapid "finderopen:$PWD/$L/alpha finderopen:$PWD/$L/beta wait wait ctrl+shift+tab wait wait"
 check "Successive Finder requests keep their own tabs" "panels finderrapid | grep -Fqx 'left*: $PWD/$L/alpha | cursor: .. | tabs: left, alpha, beta'"
 
-# LaunchServices delivers the extension's URL on a cold start, including escaped path characters.
+# The reveal URL remains supported on a cold start, including escaped path characters.
 finderName='План #1 — 100%.txt'
 touch "$L/alpha/$finderName"
 finderURL=$(python3 -c 'import sys, urllib.parse; print("oricmd://reveal" + urllib.parse.quote(sys.argv[1]))' "$PWD/$L/alpha/$finderName")

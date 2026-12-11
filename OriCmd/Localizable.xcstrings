@@ -5871,6 +5871,16 @@
         }
       }
     },
+    "Select a file or folder in Finder.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите файл или папку в Finder."
+          }
+        }
+      }
+    },
     "Select All": {
       "localizations": {
         "ru": {
