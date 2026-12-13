@@ -1,10 +1,11 @@
+// For Liquid Glass, edit OriCmd/AppIcon.icon in Icon Composer. Xcode 26+ prefers it over these PNGs.
 // Draws the OriCmd app icon and writes the AppIcon.appiconset PNGs.
-// Usage: swift scripts/make-icon.swift [classic|arrow|origami] [output folder]
+// Usage: swift scripts/make-icon.swift [split|split-dark|classic|arrow|origami] [output folder]
 //        swift scripts/make-icon.swift preview [output.png]   — all variants side by side
 import AppKit
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let variant = arguments.first ?? "classic"
+let variant = arguments.first ?? "split"
 
 func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
@@ -310,12 +311,77 @@ func drawOrigami() {
     fold.stroke()
 }
 
-func drawIcon() {
-    switch variant {
-    case "arrow": drawArrow()
-    case "origami": drawOrigami()
-    default: drawClassic()
+// MARK: - Split folder and command prompt
+
+func drawSplit(pixels: Int, dark: Bool = false) {
+    if dark {
+        background(color(0x263959), color(0x080F27))
+    } else {
+        background(color(0xFFFFFF), color(0xDFE8F5))
     }
+    // Icon Composer scales the 1024-point canvas into the macOS icon body.
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let context = NSGraphicsContext.current!.cgContext
+    let scale = 1.31 * body.width / 1024
+    context.translateBy(x: body.midX, y: body.midY)
+    context.scaleBy(x: scale, y: scale)
+    context.translateBy(x: -512, y: -512)
+
+    let small = pixels <= 32
+    let gap: CGFloat = pixels == 16 ? 64 : 32
+    let left = NSBezierPath()
+    left.move(to: NSPoint(x: 192, y: 674))
+    left.curve(to: NSPoint(x: 264, y: 746), controlPoint1: NSPoint(x: 192, y: 718),
+               controlPoint2: NSPoint(x: 220, y: 746))
+    left.line(to: NSPoint(x: 356, y: 746))
+    left.curve(to: NSPoint(x: 512 - gap / 2, y: 682), controlPoint1: NSPoint(x: 420, y: 746),
+               controlPoint2: NSPoint(x: 416, y: 682))
+    left.line(to: NSPoint(x: 512 - gap / 2, y: 256))
+    left.line(to: NSPoint(x: 272, y: 256))
+    left.curve(to: NSPoint(x: 192, y: 336), controlPoint1: NSPoint(x: 222, y: 256),
+               controlPoint2: NSPoint(x: 192, y: 286))
+    left.close()
+
+    let right = NSBezierPath()
+    right.move(to: NSPoint(x: 512 + gap / 2, y: 682))
+    right.line(to: NSPoint(x: 752, y: 682))
+    right.curve(to: NSPoint(x: 832, y: 602), controlPoint1: NSPoint(x: 802, y: 682),
+                controlPoint2: NSPoint(x: 832, y: 652))
+    right.line(to: NSPoint(x: 832, y: 336))
+    right.curve(to: NSPoint(x: 752, y: 256), controlPoint1: NSPoint(x: 832, y: 286),
+                controlPoint2: NSPoint(x: 802, y: 256))
+    right.line(to: NSPoint(x: 512 + gap / 2, y: 256))
+    right.close()
+
+    func panel(_ path: NSBezierPath, _ colors: [NSColor]) {
+        withShadow(offset: 14, blur: 26, alpha: dark ? 0.38 : 0.20) {
+            colors.last!.setFill()
+            path.fill()
+        }
+        NSGradient(colors: colors)!.draw(in: path, angle: -75)
+        clipped(path) {
+            color(0xFFFFFF, 0.42).setStroke()
+            path.lineWidth = 8
+            path.stroke()
+        }
+    }
+    panel(left, dark
+        ? [color(0xE2FFFC), color(0x74F5EB), color(0x20CDD9)]
+        : [color(0x66F3E5), color(0x24DDD7), color(0x00B4CE)])
+    panel(right, [color(0x50CFFF), color(0x2887FF), color(0x344AFF)])
+
+    let prompt = NSBezierPath()
+    prompt.move(to: NSPoint(x: 296, y: 564))
+    prompt.line(to: NSPoint(x: 398, y: 470))
+    prompt.line(to: NSPoint(x: 296, y: 376))
+    prompt.lineWidth = small ? 80 : 66
+    prompt.lineCapStyle = .round
+    prompt.lineJoinStyle = .round
+    color(0x102447).setStroke()
+    prompt.stroke()
+    let thickness: CGFloat = small ? 80 : 66
+    line(580, 376 - thickness / 2, 200, thickness, .white)
 }
 
 // MARK: - Output
@@ -341,8 +407,8 @@ func png(_ rep: NSBitmapImageRep) -> Data {
 if variant == "preview" {
     // Each variant large, then at Dock / Finder sizes, on light and dark backgrounds.
     let output = URL(filePath: arguments.count > 1 ? arguments[1] : "build/icon-preview.png")
-    let variants = ["classic", "arrow", "origami"]
-    let width = 1500, height = 1020
+    let variants = ["split", "split-dark", "classic", "arrow", "origami"]
+    let width = 490 * variants.count + 30, height = 1020
     let sheet = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
                                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                  bytesPerRow: 0, bitsPerPixel: 0)!
@@ -385,6 +451,8 @@ if variant == "preview" {
 func renderVariant(_ name: String, pixels: Int) -> NSBitmapImageRep {
     image(pixels: pixels) {
         switch name {
+        case "split": drawSplit(pixels: pixels)
+        case "split-dark": drawSplit(pixels: pixels, dark: true)
         case "arrow": drawArrow()
         case "origami": drawOrigami()
         default: drawClassic()
@@ -398,7 +466,7 @@ var images: [[String: String]] = []
 for points in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
-        try png(image(pixels: points * scale, draw: drawIcon)).write(to: output.appending(path: name))
+        try png(renderVariant(variant, pixels: points * scale)).write(to: output.appending(path: name))
         images.append(["size": "\(points)x\(points)", "idiom": "mac", "filename": name, "scale": "\(scale)x"])
     }
 }

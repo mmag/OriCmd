@@ -1,0 +1,84 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.94000,0.96500,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Command",
+      "layers": [
+        {
+          "image-name": "Prompt.svg",
+          "name": "Prompt",
+          "glass": false,
+          "position": {
+            "scale": 1.31,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "image-name": "Cursor.svg",
+          "name": "Cursor",
+          "glass": false,
+          "position": {
+            "scale": 1.31,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 1
+      }
+    },
+    {
+      "name": "Folder",
+      "layers": [
+        {
+          "image-name": "Left.svg",
+          "name": "Left",
+          "position": {
+            "scale": 1.31,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "image-name": "Right.svg",
+          "name": "Right",
+          "position": {
+            "scale": 1.31,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.25
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
