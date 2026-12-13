@@ -406,6 +406,23 @@ quicklookclose hex '3 quicklookstate 7 quicklookstate escape' "$shown" "$hidden"
 quicklookclose shortcut '1 quicklookstate cmd+w' "$shown" "$hidden"
 quicklookclose button 'closebutton' "$shown"
 
+# Lister steps through files in panel order, except while editing the search.
+scripts/test/mkdata.sh
+printf 'first\n' > $L/c1.txt
+printf 'second\n' > $L/c2.txt
+listerArrow() {
+  run "nav-$1" "alt+c wait text:$2.txt escape f3 wait wait $3 wait"
+  check "Lister: $1 ends on c$4.txt" "head -1 build/shots/reg-nav-$1-win1.txt | grep -Fq '/c$4.txt]'"
+}
+listerArrow down 1 down 1
+listerArrow right 1 right 2
+listerArrow up 2 up 2
+listerArrow left 2 left 1
+listerArrow shift+right 1 shift+right 1
+listerArrow find 1 "f7 wait text:abc right" 1
+run nav-close "alt+c wait text:1.txt escape f3 wait wait right wait escape wait"
+check "Lister returns the cursor to the last viewed file" "grep -Fq 'cursor: c2.txt |' build/shots/reg-nav-close-panels.txt && [ ! -e build/shots/reg-nav-close-win1.png ]"
+
 # Lister encodings: UTF-16 is told by itself (no byte order mark here); S shows DOS
 # (866) and is kept for the next file (N); A from hex shows Windows-1251 text; the
 # text's context menu lists the encodings, the chosen one checked.

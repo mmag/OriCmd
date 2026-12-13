@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// F3 viewer modelled on Total Commander's Lister. Shows text, a hex dump,
 /// or a Quick Look preview (images, PDF, media, documents).
 ///
-/// Keys: 1 text, 3 hex, 7 preview, W word wrap, N / P next / previous file,
+/// Keys: 1 text, 3 hex, 7 preview, W word wrap, → / ← or N / P next / previous file,
 /// F7 or ⌘F find, F3 / ⇧F3 find next / previous, Esc closes. Encodings: 8 UTF-8,
 /// U UTF-16, A Windows-1251, S DOS (866), K KOI8-R; all of them in the text's
 /// context menu, with Automatically. H turns syntax highlighting on and off (the
@@ -38,6 +38,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
 
     private var url: URL
     private let siblings: [URL]
+    private var onClose: ((URL) -> Void)?
     /// The window title's name of the file (a server or archive path instead of the local one).
     private var shownPath: String
     private var mode = Mode.text
@@ -76,15 +77,17 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     private var isLoadingText = false
     private var pendingSearchForward: Bool?
 
-    /// Shows `url`; N / P step through `siblings` (the other files of its folder).
+    /// Shows `url`; → / ← and N / P step through `siblings` (the other files of its folder).
     /// `title` replaces the path in the window title (for files from servers and archives).
     static func show(_ url: URL, siblings: [URL] = [], title: String? = nil,
-                     search: ContentSearch? = nil, encoding: TextEncoding = .automatic) {
+                     search: ContentSearch? = nil, encoding: TextEncoding = .automatic,
+                     onClose: ((URL) -> Void)? = nil) {
         let controller = ListerWindowController(url: url, siblings: siblings, search: search, encoding: encoding)
         if let title {
             controller.shownPath = title
             controller.updateTitle()
         }
+        controller.onClose = onClose
         openControllers.append(controller)
         controller.showWindow(nil)
     }
@@ -140,6 +143,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
     func windowWillClose(_ notification: Notification) {
         highlighting?.cancel()
         loadToken += 1
+        onClose?(url)
         Self.openControllers.removeAll { $0 === self }
     }
 
@@ -167,6 +171,13 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
             // Plain keys only when the find bar is not being typed into.
             guard modifiers.isEmpty || modifiers == .shift, !(window?.firstResponder is NSTextView
                   && window?.firstResponder !== textView) else { return false }
+            if modifiers.isEmpty, siblings.count > 1, window?.attachedSheet == nil {
+                switch event.specialKey {
+                case .rightArrow?: step(1); return true
+                case .leftArrow?: step(-1); return true
+                default: break
+                }
+            }
             switch event.shortcutCharacters {
             case "\u{1b}": window?.close()
             case "1": show(.text)
@@ -354,7 +365,7 @@ final class ListerWindowController: NSWindowController, NSWindowDelegate, NSText
         setWrapping(wrapsLines)
     }
 
-    /// N / P: shows the next or previous file of the folder in this window.
+    /// Shows the next or previous file of the folder in this window.
     private func step(_ offset: Int) {
         guard let index = siblings.firstIndex(of: url), siblings.indices.contains(index + offset) else {
             NSSound.beep()

@@ -3162,7 +3162,12 @@ extension FilePanelController: NSMenuItemValidation {
             return
         }
         let files = listView.items.filter { !$0.isParent && !$0.isFolder }.map(\.url)
-        ListerWindowController.show(item.url, siblings: files)
+        let tabID = tabs[activeTabIndex].id
+        ListerWindowController.show(item.url, siblings: files) { [weak self] lastURL in
+            guard let self, tabs[activeTabIndex].id == tabID, archive == nil, remote == nil,
+                  let index = listView.items.firstIndex(where: { $0.url == lastURL && !$0.isFolder }) else { return }
+            listView.moveCursor(to: index)
+        }
     }
 
     /// F4: opens the file under the cursor in its associated editor or the default text editor.
