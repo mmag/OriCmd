@@ -25,6 +25,17 @@ enum Theme {
 
     static let chromeFont = NSFont.systemFont(ofSize: 11)
 
+    /// Use system materials for actions, leaving the file lists and editors opaque.
+    static var actionBezel: NSButton.BezelStyle {
+        if #available(macOS 26.0, *) { return .glass }
+        return .rounded
+    }
+
+    static let controlFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let controlInset: CGFloat = 8
+    static let controlRadius: CGFloat = 8
+    static let controlFill = NSColor.labelColor.withAlphaComponent(0.06)
+
     /// Row height follows the panel font (18 pt for the default 12 pt font).
     static var rowHeight: CGFloat {
         let font = panelFont
@@ -51,7 +62,6 @@ enum Theme {
 
     static let activeHeaderBackground = NSColor.selectedContentBackgroundColor
     static let activeHeaderText = NSColor.alternateSelectedControlTextColor
-    static let inactiveHeaderBackground = NSColor.unemphasizedSelectedContentBackgroundColor
     static let inactiveHeaderText = NSColor.textColor
 
     static let chromeBackground = NSColor.windowBackgroundColor

@@ -420,6 +420,11 @@ listerArrow up 2 up 2
 listerArrow left 2 left 1
 listerArrow shift+right 1 shift+right 1
 listerArrow find 1 "f7 wait text:abc right" 1
+run nav-button "alt+c wait text:1.txt escape click:F3_View wait wait"
+check "F3 button opens the left panel file" "head -1 build/shots/reg-nav-button-win1.txt | grep -Fq '/left/c1.txt]'"
+cp "$L/c2.txt" "$R/"
+run nav-button-right "tab alt+c wait text:2.txt escape click:F3_View wait wait"
+check "F3 button follows the active panel" "head -1 build/shots/reg-nav-button-right-win1.txt | grep -Fq '/right/c2.txt]'"
 run nav-close "alt+c wait text:1.txt escape f3 wait wait right wait escape wait"
 check "Lister returns the cursor to the last viewed file" "grep -Fq 'cursor: c2.txt |' build/shots/reg-nav-close-panels.txt && [ ! -e build/shots/reg-nav-close-win1.png ]"
 
@@ -916,6 +921,13 @@ timeout 30 open -g -W -n --env "ORICMD_LEFT=$PWD/$L" --env "ORICMD_RIGHT=$PWD/$R
   -a "$PWD/build/DerivedData/Build/Products/Debug/OriCmd.app" "$finderURL"
 check "Finder URL opens the exact file at launch" "grep -Fqx 'left*: $PWD/$L/alpha | cursor: $finderName | tabs: left, alpha' '$finderShot/launch-panels.txt'"
 
+run tabclick "cmd+t wait home down enter wait tabclick:0 wait"
+check "A click selects a native folder tab" "panels tabclick | grep -q '^left\*: .*/left |.*tabs: left, alpha$'"
+run tabdouble "cmd+t wait home down enter wait tabdoubleclick:0 wait"
+check "A double click closes a folder tab" "panels tabdouble | grep -q '^left\*: .*/left/alpha |.*tabs: alpha$'"
+run tabempty "cmd+t wait tabbardoubleclick wait"
+check "A double click beside the tabs opens one" "panels tabempty | grep -q 'tabs: left, left, left$'"
+
 # The middle button (the mouse wheel) closes the tab it is clicked on, the current one
 # or another.
 run tabmiddle "cmd+t wait alt+a wait text:lpha enter wait tabmiddleclick:0 wait wait"
@@ -1136,15 +1148,27 @@ check "Alt+Shift+F9: an encrypted archive with its password" "grep -qx '“crypt
 # menu shows the lock.
 scripts/test/mkdata.sh
 run lock "cmd:cm_ToggleLockCurrentTab alt+a wait text:lpha enter wait wait"
-check "A locked tab keeps its folder, a new tab opens" "panels lock | grep -q '^left\*: .*/left/alpha | cursor: .. | tabs: \*left, alpha$'"
+check "A locked tab keeps its folder, a new tab opens" "panels lock | grep -q '^left\*: .*/left/alpha | cursor: .. | tabs: 🔒 left, alpha$'"
 run lockback "cmd:cm_ToggleLockCurrentTab alt+a wait text:lpha enter wait wait ctrl+shift+tab wait wait"
-check "Back in the locked tab, as it was" "panels lockback | grep -q '^left\*: .*/left | cursor: alpha | tabs: \*left, alpha$'"
+check "Back in the locked tab, as it was" "panels lockback | grep -q '^left\*: .*/left | cursor: alpha | tabs: 🔒 left, alpha$'"
 run dcastay "cmd:cm_ToggleLockDcaCurrentTab alt+a wait text:lpha enter wait wait"
-check "A tab locked with changes allowed changes its folder" "panels dcastay | grep -q '^left\*: .*/left/alpha |.*tabs: \*alpha$'"
+check "A tab locked with changes allowed changes its folder" "panels dcastay | grep -q '^left\*: .*/left/alpha |.*tabs: 🔓 alpha$'"
 run dca "cmd:cm_ToggleLockDcaCurrentTab alt+a wait text:lpha enter wait wait cmd+t wait ctrl+shift+tab wait wait"
-check "...and comes back to its folder when chosen again" "panels dca | grep -q '^left\*: .*/left |.*tabs: \*left, alpha$'"
+check "...and comes back to its folder when chosen again" "panels dca | grep -q '^left\*: .*/left |.*tabs: 🔓 left, alpha$'"
 run tabrename "cmd+t wait tabmenu:0|Rename_Tab wait text:Work enter wait"
 check "A tab renamed" "panels tabrename | grep -q 'tabs: Work, left$'"
+run lockswitch "cmd+t wait cmd:cm_ToggleLockCurrentTab wait cmd:cm_ToggleLockDcaCurrentTab wait"
+check "Changing the lock mode updates the existing tab" "panels lockswitch | grep -Fq 'tabs: left, 🔓 left'"
+run lockmiddle "cmd+t wait cmd:cm_ToggleLockCurrentTab wait tabmiddleclick:1 wait"
+check "Middle click leaves a locked tab open" "panels lockmiddle | grep -Fq 'tabs: left, 🔒 left'"
+run lockdouble "cmd:cm_ToggleLockDcaCurrentTab cmd+t wait tabdoubleclick:0 wait tabmenu:0|Close_Tab wait"
+check "Double click and the tab menu preserve a locked background tab" "panels lockdouble | grep -Fq 'tabs: 🔓 left, left'"
+run lockshortcut "cmd+t wait cmd:cm_ToggleLockCurrentTab cmd+w wait"
+check "Cmd+W leaves a locked tab open" "panels lockshortcut | grep -Fq 'tabs: left, 🔒 left'"
+run lockothers "cmd:cm_ToggleLockCurrentTab cmd+t wait cmd:cm_ToggleLockDcaCurrentTab cmd+t wait cmd+t wait tabmenu:3|Close_Other_Tabs wait"
+check "Close Other Tabs keeps both kinds of locked tabs" "panels lockothers | grep -Fq 'tabs: 🔒 left, 🔓 left, left'"
+run unlockclose "cmd+t wait cmd:cm_ToggleLockCurrentTab cmd:cm_ToggleLockCurrentTab cmd+w wait"
+check "An unlocked tab closes normally" "panels unlockclose | grep -q 'tabs: left$'"
 run lockmenu "cmd+t wait tabmenu:0|Lock_Tab, wait tabmenu:0"
 check "The tab menu shows the lock" "grep -qx '✓Lock Tab, Allow Folder Changes' build/shots/reg-lockmenu-menu.txt && grep -qx 'Lock Tab' build/shots/reg-lockmenu-menu.txt"
 
@@ -1152,7 +1176,7 @@ check "The tab menu shows the lock" "grep -qx '✓Lock Tab, Allow Folder Changes
 # again; a favorite removed.
 scripts/test/mkdata.sh
 run favload "cmd+t wait alt+a wait text:lpha enter wait wait cmd:cm_ToggleLockCurrentTab menuitem:Save_Current_Tabs… wait text:proj enter wait cmd:cm_ToggleLockCurrentTab ctrl+shift+tab wait cmd+w wait wait menuitem:proj wait wait wait"
-check "Favorite tabs shown again, the lock too" "panels favload | grep -q '^left\*: .*/left/alpha |.*tabs: left, \*alpha$' && panels favload | grep -q '^right: .*tabs: right$'"
+check "Favorite tabs shown again, the lock too" "panels favload | grep -q '^left\*: .*/left/alpha |.*tabs: left, 🔒 alpha$' && panels favload | grep -q '^right: .*tabs: right$'"
 run favkeep "cmd+t wait menuitem:Save_Current_Tabs… wait text:proj enter wait wait cmd+w wait wait menuitem:proj wait wait"
 check "Favorite tabs bring back a closed tab" "panels favkeep | grep -q 'tabs: left, left$'"
 run favremove "cmd+t wait menuitem:Save_Current_Tabs… wait text:proj enter wait wait menuitem:Remove>proj wait cmd+w wait wait menuitem:proj wait wait"
@@ -1433,12 +1457,35 @@ check "Solid RAR 4: a file viewed" "grep -qx 'first file' build/shots/reg-rarvie
 # Net → Download from URL (a local http server): a file downloaded into the active
 # panel; a missing one said so, nothing left behind.
 scripts/test/mkdata.sh
-python3 -m http.server 8765 --bind 127.0.0.1 --directory $L >/dev/null 2>&1 &
-httpd=$!
-for i in {1..20}; do curl -s -o /dev/null http://127.0.0.1:8765/ && break; sleep 0.2; done
-run dl "tab wait menuitem:Download_from_URL… wait set:downloadURLs=http://127.0.0.1:8765/readme.txt click:Download wait wait wait"
+# Let the OS assign a free port. Publish it only after the listener is ready.
+start_test_http() {
+  local portfile="$PWD/build/http-$$.port"
+  rm -f "$portfile"
+  python3 -u -c '
+import http.server, os, sys
+os.chdir(sys.argv[2])
+with http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler) as server:
+    with open(sys.argv[1], "w") as f:
+        print(server.server_port, file=f)
+    server.serve_forever()
+' "$portfile" "$L" > build/test-http.log 2>&1 &
+  httpd=$!
+  for i in {1..50}; do
+    if [[ -s "$portfile" ]]; then
+      httpport=$(<"$portfile")
+      rm -f "$portfile"
+      return 0
+    fi
+    sleep 0.1
+  done
+  cat build/test-http.log >&2
+  kill $httpd 2>/dev/null
+  exit 1
+}
+start_test_http
+run dl "tab wait menuitem:Download_from_URL… wait set:downloadURLs=http://127.0.0.1:$httpport/readme.txt click:Download wait wait wait"
 check "Download from URL: the file in the active panel" "cmp -s $R/readme.txt $L/readme.txt"
-run dl404 "tab wait menuitem:Download_from_URL… wait set:downloadURLs=http://127.0.0.1:8765/nothing.txt click:Download wait wait wait"
+run dl404 "tab wait menuitem:Download_from_URL… wait set:downloadURLs=http://127.0.0.1:$httpport/nothing.txt click:Download wait wait wait"
 check "Download from URL: a missing file is said so" "grep -q '404' build/shots/reg-dl404-sheet.txt && [ ! -e $R/nothing.txt ] && [ -z \"\$(print -l $R/.oricmd-*.part(N))\" ]"
 kill $httpd
 
@@ -1505,36 +1552,28 @@ check "Lister: an MPEG transport stream .ts is not text" "[ \"\$(wc -l < build/s
 scripts/test/mkdata.sh
 mkdir -p $L/site/img && cp $L/picture.png $L/site/img/pic.png
 echo "SECRET-OUTSIDE" > $L/outside.txt; echo "INSIDE-TEXT" > $L/site/inside.txt; ln -s ../outside.txt $L/site/link.txt
-cat > $L/site/page.html <<'EOF'
+start_test_http
+cat > $L/site/page.html <<EOF
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Страница</title>
-<link rel="preconnect" href="http://127.0.0.1:8765/preconnect"><link rel="stylesheet" href="http://127.0.0.1:8765/leak.css">
-<meta http-equiv="refresh" content="1;url=http://127.0.0.1:8765/refresh">
-<style>@import url("http://127.0.0.1:8765/import.css"); body { background: url("http://127.0.0.1:8765/bg.png"); }</style>
+<link rel="preconnect" href="http://127.0.0.1:$httpport/preconnect"><link rel="stylesheet" href="http://127.0.0.1:$httpport/leak.css">
+<meta http-equiv="refresh" content="1;url=http://127.0.0.1:$httpport/refresh">
+<style>@import url("http://127.0.0.1:$httpport/import.css"); body { background: url("http://127.0.0.1:$httpport/bg.png"); }</style>
 <script>document.title = "SCRIPT-RAN";</script></head><body onload="document.title='ONLOAD-RAN'">
-<h1>Заголовок страницы</h1><img src="img/pic.png"><img src="http://127.0.0.1:8765/leak.png">
-<iframe src="http://127.0.0.1:8765/frame"></iframe><iframe src="inside.txt"></iframe><iframe src="link.txt"></iframe>
-<iframe src="../outside.txt"></iframe><video src="http://127.0.0.1:8765/video.mp4" autoplay></video></body></html>
+<h1>Заголовок страницы</h1><img src="img/pic.png"><img src="http://127.0.0.1:$httpport/leak.png">
+<iframe src="http://127.0.0.1:$httpport/frame"></iframe><iframe src="inside.txt"></iframe><iframe src="link.txt"></iframe>
+<iframe src="../outside.txt"></iframe><video src="http://127.0.0.1:$httpport/video.mp4" autoplay></video></body></html>
 EOF
-printf -- '---\ntitle: Проба\n---\n# Заголовок Markdown\n\n| Колонка | Число |\n|:--|--:|\n| один | 1 |\n\n```swift\nlet a = "б"\n```\n\n- [x] сделано\n- [ ] нет\n\n![](img/pic.png) ![](http://127.0.0.1:8765/md.png)\n<script>document.title="MD-SCRIPT"</script>\n' > $L/site/README.md
-python3 -u -c "
-import http.server
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        print('GET', self.path, flush=True); self.send_response(200); self.end_headers(); self.wfile.write(b'x')
-    def log_message(self, *a): pass
-http.server.HTTPServer(('127.0.0.1', 8765), H).serve_forever()
-" > build/leak.log 2>&1 &
-leakpid=$!
-sleep 1
+printf -- '---\ntitle: Проба\n---\n# Заголовок Markdown\n\n| Колонка | Число |\n|:--|--:|\n| один | 1 |\n\n```swift\nlet a = "б"\n```\n\n- [x] сделано\n- [ ] нет\n\n![](img/pic.png) ![](http://127.0.0.1:%s/md.png)\n<script>document.title="MD-SCRIPT"</script>\n' "$httpport" > $L/site/README.md
 page() { cat build/shots/reg-$1-win1-page.txt 2>/dev/null; }
 run webhtml "alt+s wait text:ite enter wait alt+p wait text:age escape f3 wait wait wait wait wait wait"
 run webmd "alt+s wait text:ite enter wait alt+r wait text:EADME escape f3 wait wait wait wait"
-kill $leakpid 2>/dev/null
+http_alive=0
+kill $httpd 2>/dev/null && http_alive=1
 check "Lister: HTML shows as a page, its scripts do not run" "page webhtml | head -1 | grep -qx 'Страница' && page webhtml | grep -q 'Заголовок страницы'"
 check "Lister: a page shows files of its folder, not one a symlink leads out to" "page webhtml | grep -q 'iframe: INSIDE-TEXT' && ! page webhtml | grep -q SECRET-OUTSIDE"
 check "Lister: Markdown shows as a page (tables, code, task lists), its scripts do not run" "page webmd | head -1 | grep -qx README && page webmd | grep -q 'Заголовок Markdown' && page webmd | grep -q '☑ сделано' && page webmd | grep -q 'один'"
-check "Lister: pages load nothing from the network" "[ -f build/leak.log ] && [ ! -s build/leak.log ]"
-rm -f build/leak.log
+check "Lister: pages load nothing from the network" "[ $http_alive -eq 1 ] && [ -f build/test-http.log ] && [ ! -s build/test-http.log ]"
+rm -f build/test-http.log
 run websource "alt+s wait text:ite enter wait alt+r wait text:EADME escape f3 wait wait wait 1 wait wait"
 check "Lister: 1 shows the Markdown source, colored" "grep -q '^# Заголовок Markdown' build/shots/reg-websource-win1.txt && grep -q 'text colors: [2-9]' build/shots/reg-websource-win1.txt"
 python3 -c "

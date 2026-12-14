@@ -36,11 +36,15 @@ final class PathBar: NSView {
     var isEditing: Bool { field != nil }
 
     nonisolated override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 18) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: max(32, Theme.rowHeight + 10)) }
 
     override func draw(_ dirtyRect: NSRect) {
-        (isActive ? Theme.activeHeaderBackground : Theme.inactiveHeaderBackground).setFill()
+        Theme.chromeBackground.setFill()
         bounds.fill()
+        guard field == nil else { return }
+        let rect = bounds.insetBy(dx: Theme.controlInset, dy: 3)
+        (isActive ? Theme.activeHeaderBackground : Theme.controlFill).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: Theme.controlRadius, yRadius: Theme.controlRadius).fill()
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingHead
@@ -52,7 +56,7 @@ final class PathBar: NSView {
         let text = showsMask ? (path.hasSuffix("/") ? path : path + "/") + mask : path
         let height = (text as NSString).size(withAttributes: attributes).height
         (text as NSString).draw(
-            in: NSRect(x: 4, y: (bounds.height - height) / 2, width: bounds.width - 8, height: height),
+            in: NSRect(x: rect.minX + 10, y: (bounds.height - height) / 2, width: rect.width - 20, height: height),
             withAttributes: attributes
         )
     }
@@ -67,11 +71,12 @@ final class PathBar: NSView {
         guard field == nil, let text = editableText?() else { return }
         let field = NSTextField(string: text)
         field.font = Theme.panelFont
-        field.focusRingType = .none
+        field.bezelStyle = .roundedBezel
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.delegate = self
-        field.frame = bounds
+        field.frame = bounds.insetBy(dx: Theme.controlInset, dy: 3)
+        needsDisplay = true
         field.autoresizingMask = [.width, .height]
         addSubview(field)
         self.field = field

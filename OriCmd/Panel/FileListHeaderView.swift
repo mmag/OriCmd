@@ -69,7 +69,7 @@ final class FileListHeaderView: NSView {
     }
 
     nonisolated override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 18) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 24) }
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.chromeBackground.setFill()
@@ -92,7 +92,7 @@ final class FileListHeaderView: NSView {
                 withAttributes: attributes
             )
             Theme.separator.setFill()
-            NSRect(x: cell.maxX - 1, y: 2, width: 1, height: bounds.height - 4).fill()
+            NSRect(x: cell.maxX - 1, y: 5, width: 1, height: bounds.height - 10).fill()
         }
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }

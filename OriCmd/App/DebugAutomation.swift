@@ -11,7 +11,7 @@ import WebKit
 ///   `down shift+down f7 text:New enter wait`, or commands like `cmd:cm_SyncDirs`,
 ///   `menu` (writes the context menu to `<snapshot>-menu.txt`, submenu items checked with ✓ or –), `menupick:Title|N` (item N of its submenu Title chosen), `servicedata` (what a service gets for the selected files, to `<snapshot>-services.txt`), `drop:/path`, `drive:/path` (a drive
 ///   button), `drivemenu:/path` / `drivemenu:/path|Item_Title` (a drive button's context menu),
-///   `droptab:left:1:right:0` (a tab dropped on a tab bar), `wheel:N` (a mouse wheel over a 3D model), `drawrect:x,y,w,h` (the active file list asked to draw that rect, even beyond its bounds), `tabbardoubleclick` (the empty end of the tab bar), `tabmiddleclick:N` (the middle button on the active panel's tab N), `tabmenu:N|Item_Title` (a tab's context menu), `menuitem:Submenu>Item_Title` (a main menu item), `headermenu:Item_Title` (the column header's menu), `headerdrag:date:-40` / `headerdoubleclick:date` (the header's divider before a column dragged by so many points / double-clicked), `headerclick:date` (a column's title clicked), `tree:/path` (a folder chosen in the separate tree), `file:/path` (the file the next save or open sheet chooses), `speed:5_MB/s` (the speed limit the next copy starts with), `keybindings` (the Keyboard Shortcuts window), `flippedoffmain` (the window's views asked off the main thread whether they are flipped, as a drag does), `pathclick` (the path bar), `colorpreset:N` (Settings → Colors), `rightmouse:click:N` / `hold:N` / `drag:N-M` / `ctrlclick:N` (the right button on rows), `rowclick:NAME` / `rowdoubleclick:NAME` (the left button on a row's name, with `:shift`, `:cmd`, `:alt` or `:ctrl`), `rowpress:NAME` / `rowrelease:NAME` / `rowdrag:NAME` / `rowclickempty:NAME` (a click held, released or moved, or beside the text), `renamestate:NAME` (whether the active panel is renaming, to `<snapshot>-NAME.txt`), `renamewait` (a wait past the system's double-click interval), `flagschanged:MODIFIER` (a modifier key pressed alone), `textmenu` (the frontmost text's context menu), `promise:/path` (the file on the
+///   `droptab:left:1:right:0` (a tab dropped on a tab bar), `wheel:N` (a mouse wheel over a 3D model), `drawrect:x,y,w,h` (the active file list asked to draw that rect, even beyond its bounds), `tabclick:N` / `tabdoubleclick:N` (a tab), `tabbardoubleclick` (the empty end of the tab bar), `tabmiddleclick:N` (the middle button on the active panel's tab N), `tabmenu:N|Item_Title` (a tab's context menu), `menuitem:Submenu>Item_Title` (a main menu item), `headermenu:Item_Title` (the column header's menu), `headerdrag:date:-40` / `headerdoubleclick:date` (the header's divider before a column dragged by so many points / double-clicked), `headerclick:date` (a column's title clicked), `tree:/path` (a folder chosen in the separate tree), `file:/path` (the file the next save or open sheet chooses), `speed:5_MB/s` (the speed limit the next copy starts with), `keybindings` (the Keyboard Shortcuts window), `flippedoffmain` (the window's views asked off the main thread whether they are flipped, as a drag does), `pathclick` (the path bar), `colorpreset:N` (Settings → Colors), `rightmouse:click:N` / `hold:N` / `drag:N-M` / `ctrlclick:N` (the right button on rows), `rowclick:NAME` / `rowdoubleclick:NAME` (the left button on a row's name, with `:shift`, `:cmd`, `:alt` or `:ctrl`), `rowpress:NAME` / `rowrelease:NAME` / `rowdrag:NAME` / `rowclickempty:NAME` (a click held, released or moved, or beside the text), `renamestate:NAME` (whether the active panel is renaming, to `<snapshot>-NAME.txt`), `renamewait` (a wait past the system's double-click interval), `flagschanged:MODIFIER` (a modifier key pressed alone), `textmenu` (the frontmost text's context menu), `promise:/path` (the file on the
 ///   clipboard as a promise, plus a placeholder of zeros), `lazyfile:/path` (as Microsoft Remote Desktop
 ///   does: a placeholder written only when read through file coordination), `click:Button_Title` (also a tab of a tab view),
 ///   `set:identifier=value` (a control by its identifier: text, a pop-up item's title, `on`/`off`/`mixed`, a
@@ -505,14 +505,23 @@ enum DebugAutomation {
                     // A click on the active panel's path bar (it becomes editable).
                     main.activePanel.panelView.pathBar.onClick?()
                     main.activePanel.panelView.pathBar.beginEditing()
-                } else if token == "tabbardoubleclick", let main = window.contentViewController as? MainViewController {
-                    // A double click on the empty end of the active panel's tab bar.
+                } else if token == "tabbardoubleclick" || token.hasPrefix("tabclick:") || token.hasPrefix("tabdoubleclick:"),
+                          let main = window.contentViewController as? MainViewController {
                     let bar = main.activePanel.panelView.tabBar
-                    let point = bar.convert(NSPoint(x: bar.bounds.maxX - 4, y: bar.bounds.midY), to: nil)
+                    let location: NSPoint
+                    if token == "tabbardoubleclick" {
+                        location = NSPoint(x: bar.bounds.maxX - 4, y: bar.bounds.midY)
+                    } else {
+                        guard let index = Int(token.split(separator: ":").last ?? ""),
+                              let center = bar.center(ofTab: index) else { continue }
+                        location = center
+                    }
+                    let point = bar.convert(location, to: nil)
+                    guard window.contentView?.hitTest(point) === bar else { continue }
                     if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
                                                       timestamp: ProcessInfo.processInfo.systemUptime,
                                                       windowNumber: window.windowNumber, context: nil, eventNumber: harnessEventNumber,
-                                                      clickCount: 2, pressure: 1) {
+                                                      clickCount: token.hasPrefix("tabclick:") ? 1 : 2, pressure: 1) {
                         bar.mouseDown(with: event)
                     }
                 } else if token.hasPrefix("tabmiddleclick:"), let tab = Int(token.dropFirst(15)),
@@ -655,9 +664,16 @@ enum DebugAutomation {
                 // Where the panels are: the path shown, the cursor's name, the tabs.
                 if let main = window.contentViewController as? MainViewController {
                     let lines = zip(["left", "right"], main.panels).map { side, panel in
-                        "\(side)\(panel === main.activePanel ? "*" : ""): \(panel.panelView.pathBar.path)"
+                        let titles = panel.panelView.tabBar.items.map { item in
+                            switch item.lock {
+                            case .none: item.title
+                            case .locked: "🔒 " + item.title
+                            case .allowsChanges: "🔓 " + item.title
+                            }
+                        }
+                        return "\(side)\(panel === main.activePanel ? "*" : ""): \(panel.panelView.pathBar.path)"
                             + " | cursor: \(panel.listView.currentItem?.name ?? "")"
-                            + " | tabs: \(panel.panelView.tabBar.titles.joined(separator: ", "))"
+                            + " | tabs: \(titles.joined(separator: ", "))"
                     } + [
                         // Side by side, or one above the other (Show → Horizontal Panels).
                         "arrangement: " + (abs(main.panels[0].view.frame.minX - main.panels[1].view.frame.minX) < 1

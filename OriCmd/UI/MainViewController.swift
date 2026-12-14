@@ -101,7 +101,7 @@ final class MainViewController: NSViewController {
         splitViewLeading = splitView.leadingAnchor.constraint(equalTo: root.leadingAnchor)
         splitViewLeading.isActive = true
         commandLineHeight = commandLine.view.heightAnchor.constraint(equalToConstant: CommandLineView.height)
-        functionKeyBarHeight = functionKeyBar.heightAnchor.constraint(equalToConstant: 22)
+        functionKeyBarHeight = functionKeyBar.heightAnchor.constraint(equalToConstant: FunctionKeyBar.height)
         NSLayoutConstraint.activate([
             commandLineHeight,
             functionKeyBarHeight,
@@ -141,7 +141,7 @@ final class MainViewController: NSViewController {
         commandLine.view.isHidden = !Settings.showsCommandLine
         commandLineHeight.constant = Settings.showsCommandLine ? CommandLineView.height : 0
         functionKeyBar.isHidden = !Settings.showsFunctionKeys
-        functionKeyBarHeight.constant = Settings.showsFunctionKeys ? 22 : 0
+        functionKeyBarHeight.constant = Settings.showsFunctionKeys ? FunctionKeyBar.height : 0
     }
 
     override func viewDidAppear() {
@@ -198,6 +198,18 @@ final class MainViewController: NSViewController {
 
     private func activate(_ panel: FilePanelController) {
         activePanel = panel
+        // A click can arrive before the window becomes key. Route panel commands
+        // to this window even when AppKit has no key-window responder chain.
+        for case let button as NSButton in functionKeyBar.arrangedSubviews {
+            guard let action = button.action else { continue }
+            if panel.responds(to: action) {
+                button.target = panel
+            } else if responds(to: action) {
+                button.target = self
+            } else {
+                button.target = NSApp.delegate
+            }
+        }
         leftPanel.isActive = panel === leftPanel
         rightPanel.isActive = panel === rightPanel
         commandLine.view.directory = panel.directory

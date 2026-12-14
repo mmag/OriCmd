@@ -36,13 +36,14 @@ final class PanelView: NSView {
     private var tabBarHeight: NSLayoutConstraint!
     private var headerHeight: NSLayoutConstraint!
     private var driveBarHeight: NSLayoutConstraint!
+    private var terminalListMinimum: NSLayoutConstraint!
     private var terminalHeight: NSLayoutConstraint!
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
 
-        volumeButton.controlSize = .small
-        volumeButton.font = Theme.chromeFont
+        volumeButton.controlSize = .regular
+        volumeButton.font = Theme.controlFont
         volumeButton.target = self
         volumeButton.action = #selector(volumeChanged(_:))
 
@@ -51,10 +52,14 @@ final class PanelView: NSView {
         freeSpaceLabel.lineBreakMode = .byTruncatingTail
         freeSpaceLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        rootButton.toolTip = String(localized: "Go to Root")
+        parentButton.toolTip = String(localized: "Go to Parent")
+        rootButton.image = NSImage(systemSymbolName: "arrow.up.to.line", accessibilityDescription: rootButton.toolTip)
+        parentButton.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: parentButton.toolTip)
         for (button, action) in [(rootButton, #selector(rootClicked(_:))), (parentButton, #selector(parentClicked(_:)))] {
-            button.controlSize = .small
-            button.font = Theme.chromeFont
-            button.bezelStyle = .smallSquare
+            button.imagePosition = .imageOnly
+            button.bezelStyle = Theme.actionBezel
+            if #available(macOS 26.0, *) { button.controlSize = .large }
             button.target = self
             button.action = action
         }
@@ -69,7 +74,8 @@ final class PanelView: NSView {
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        quickSearchField.font = Theme.chromeFont
+        quickSearchField.font = Theme.panelFont
+        quickSearchField.bezelStyle = .roundedBezel
         quickSearchField.placeholderString = String(localized: "Quick search")
         quickSearchField.isHidden = true
 
@@ -91,8 +97,8 @@ final class PanelView: NSView {
         terminalHeight = terminalPane.heightAnchor.constraint(equalToConstant: 0)
         // A smaller window takes room from the terminal rather than from the file list.
         terminalHeight.priority = .init(998)
-        let listMinimum = scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: TerminalPane.minimumListHeight)
-        listMinimum.priority = .init(999)
+        terminalListMinimum = scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: TerminalPane.minimumListHeight)
+        terminalListMinimum.priority = .init(999)
         terminalPane.heightConstraint = terminalHeight
         terminalPane.isHidden = true
         NSLayoutConstraint.activate([
@@ -101,8 +107,8 @@ final class PanelView: NSView {
             driveBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             driveBarHeight,
 
-            volumeButton.topAnchor.constraint(equalTo: driveBar.bottomAnchor, constant: 3),
-            volumeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            volumeButton.topAnchor.constraint(equalTo: driveBar.bottomAnchor, constant: 5),
+            volumeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.controlInset),
             volumeButton.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
 
             freeSpaceLabel.centerYAnchor.constraint(equalTo: volumeButton.centerYAnchor),
@@ -110,15 +116,15 @@ final class PanelView: NSView {
             freeSpaceLabel.trailingAnchor.constraint(lessThanOrEqualTo: rootButton.leadingAnchor, constant: -6),
 
             parentButton.centerYAnchor.constraint(equalTo: volumeButton.centerYAnchor),
-            parentButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            parentButton.widthAnchor.constraint(equalToConstant: 24),
+            parentButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.controlInset),
+            parentButton.widthAnchor.constraint(equalToConstant: 32),
             loadingIndicator.centerYAnchor.constraint(equalTo: volumeButton.centerYAnchor),
             loadingIndicator.trailingAnchor.constraint(equalTo: rootButton.leadingAnchor, constant: -6),
             rootButton.centerYAnchor.constraint(equalTo: volumeButton.centerYAnchor),
-            rootButton.trailingAnchor.constraint(equalTo: parentButton.leadingAnchor, constant: -2),
-            rootButton.widthAnchor.constraint(equalToConstant: 24),
+            rootButton.trailingAnchor.constraint(equalTo: parentButton.leadingAnchor, constant: -5),
+            rootButton.widthAnchor.constraint(equalToConstant: 32),
 
-            tabBar.topAnchor.constraint(equalTo: volumeButton.bottomAnchor, constant: 3),
+            tabBar.topAnchor.constraint(equalTo: volumeButton.bottomAnchor, constant: 5),
             tabBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             tabBarHeight,
@@ -136,19 +142,18 @@ final class PanelView: NSView {
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
-            listMinimum,
 
-            statusLabel.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 3),
-            statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            statusLabel.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 6),
+            statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.controlInset),
             statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
-            statusLabel.bottomAnchor.constraint(equalTo: terminalPane.topAnchor, constant: -3),
+            statusLabel.bottomAnchor.constraint(equalTo: terminalPane.topAnchor, constant: -6),
 
             terminalPane.leadingAnchor.constraint(equalTo: leadingAnchor),
             terminalPane.trailingAnchor.constraint(equalTo: trailingAnchor),
             terminalPane.bottomAnchor.constraint(equalTo: bottomAnchor),
             terminalHeight,
 
-            quickSearchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            quickSearchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.controlInset),
             quickSearchField.widthAnchor.constraint(equalToConstant: 200),
             quickSearchField.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
         ])
@@ -172,6 +177,7 @@ final class PanelView: NSView {
     /// Shows the terminal under the status line at its last height, leaving the
     /// file list some room.
     func setTerminalVisible(_ visible: Bool) {
+        terminalListMinimum.isActive = visible
         terminalPane.isHidden = !visible
         terminalPane.isCollapsed = !visible
         let maximum = max(TerminalPane.minimumHeight, bounds.height - TerminalPane.minimumListHeight)
@@ -186,10 +192,8 @@ final class PanelView: NSView {
     }
 
     /// Shows the folder tabs (the bar is hidden when `visible` is false).
-    func setTabs(_ titles: [String], identifiers: [UUID], selected: Int, visible: Bool) {
-        tabBar.titles = titles
-        tabBar.identifiers = identifiers
-        tabBar.selectedIndex = selected
+    func setTabs(_ items: [FolderTabBar.Item], selected: Int, visible: Bool) {
+        tabBar.update(items, selected: selected)
         tabBar.isHidden = !visible
         tabBarHeight.constant = visible ? FolderTabBar.height : 0
     }

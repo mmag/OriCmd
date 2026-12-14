@@ -122,7 +122,7 @@ layout `Ctrl+D`, `Ctrl+B`, `Ctrl+U` etc. work just like with the English one.
 | `Alt+F10` | A folder tree in a dialog: typing a folder's first letters finds it, `Enter` goes there |
 | `⌘T` / `⌘W` | New tab (or a double click on the empty part of the tab bar) / close tab (or a click on it with the mouse wheel) |
 | Dragging a tab | To another place of its bar, or onto the other panel's tabs: it moves there, with its server and terminal (a panel's only tab is copied) |
-| Commands → Lock Tab / Lock Tab, Allow Folder Changes (also in the tab's context menu) | A locked tab (marked `*`) keeps its folder: going elsewhere opens a new tab beside it; one locked with folder changes allowed comes back to its folder when chosen again. Locks and names given in the tab menu (Rename Tab…) are kept between launches |
+| Commands → Lock Tab / Lock Tab, Allow Folder Changes (also in the tab's context menu) | A locked tab (marked 🔒) keeps its folder: going elsewhere opens a new tab beside it; one locked with folder changes allowed (🔓) comes back to its folder when chosen again. Unlock a tab before closing it. Close Other Tabs skips locked tabs. Locks and names given in the tab menu (Rename Tab…) are kept between launches |
 | Commands → Favorite Tabs | The tabs of both panels saved under a name and shown again (locks and names too) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` (`⇧⌘]` / `⇧⌘[`) | Next / previous tab |
 | `Ctrl+↑` (`⌥⌘↑`) | Open the folder under the cursor in a new tab |

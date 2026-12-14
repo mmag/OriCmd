@@ -136,8 +136,7 @@ final class FilePanelController: NSViewController {
             case none, locked, allowsChanges
         }
 
-        /// The folder's name (or the server folder's), or the tab's own; a locked tab
-        /// is marked with *, as in Total Commander.
+        /// The folder's name (or the server folder's), or the tab's own.
         var title: String {
             let folder: String
             if let remote {
@@ -146,7 +145,7 @@ final class FilePanelController: NSViewController {
             } else {
                 folder = directory.path == "/" ? "/" : directory.lastPathComponent
             }
-            return (lock == .none ? "" : "*") + (name ?? folder)
+            return name ?? folder
         }
     }
 
@@ -361,6 +360,8 @@ final class FilePanelController: NSViewController {
         }
         listView.settingsDidChange()
         refreshList(selecting: listView.currentItem?.name, fallback: listView.cursor)
+        panelView.quickSearchField.font = Theme.panelFont
+        panelView.pathBar.invalidateIntrinsicContentSize()
         panelView.pathBar.needsDisplay = true
         panelView.headerView.needsDisplay = true
     }
@@ -1420,7 +1421,6 @@ final class FilePanelController: NSViewController {
         let shown = index == activeTabIndex ? currentTab() : tabs[index]
         var unnamed = shown
         unnamed.name = nil
-        unnamed.lock = .none
         Prompt.text(String(localized: "Rename Tab"), message: String(localized: "The tab's name (empty: the folder's):"),
                     initial: shown.name ?? unnamed.title, okTitle: String(localized: "Rename"), in: window) { [weak self] text in
             guard let self, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
@@ -1445,16 +1445,20 @@ final class FilePanelController: NSViewController {
         activateTab(at: index)
     }
 
-    /// The last tab is never closed, as in Total Commander. A server tab's terminal
+    private func canCloseTab(_ index: Int) -> Bool {
+        tabs.count > 1 && tabs.indices.contains(index) && tabs[index].lock == .none
+    }
+
+    /// The last tab and locked tabs stay open. A server tab's terminal
     /// ends with it (after asking when a program still runs there).
     func closeTab(_ index: Int) {
-        guard tabs.count > 1, tabs.indices.contains(index) else {
+        guard canCloseTab(index) else {
             NSSound.beep()
             return
         }
         let id = tabs[index].id
         confirmClosing(terminals(ofTabs: [index])) { [weak self] in
-            guard let self, tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+            guard let self, let index = tabs.firstIndex(where: { $0.id == id }), canCloseTab(index) else { return }
             if index == activeTabIndex, panelView.terminalPane.hasFocus { focus() }
             terminals(ofTabs: [index]).forEach(panelView.terminalPane.close)
             removeTab(index)
@@ -1490,16 +1494,18 @@ final class FilePanelController: NSViewController {
             item.target = self
             item.tag = index
             switch action {
+            case #selector(closeTabFromMenu(_:)):
+                item.isEnabled = canCloseTab(index)
+            case #selector(closeOtherTabs(_:)):
+                item.isEnabled = tabs.indices.contains { $0 != index && canCloseTab($0) }
             case #selector(duplicateTab(_:)):
                 item.isEnabled = !isServerTab(index)
             case #selector(lockTabFromMenu(_:)), #selector(lockTabAllowingChangesFromMenu(_:)):
                 let mine: Tab.Lock = action == #selector(lockTabFromMenu(_:)) ? .locked : .allowsChanges
                 item.state = lock == mine ? .on : .off
                 item.isEnabled = lock == mine || canLock(index)
-            case #selector(renameTabFromMenu(_:)):
-                item.isEnabled = true
             default:
-                item.isEnabled = tabs.count > 1
+                item.isEnabled = true
             }
             menu.addItem(item)
         }
@@ -1526,14 +1532,15 @@ final class FilePanelController: NSViewController {
     @objc private func closeOtherTabs(_ sender: NSMenuItem) {
         selectTab(sender.tag)
         let keepID = tabs[activeTabIndex].id
-        let otherIDs = Set(tabs.map(\.id)).subtracting([keepID])
-        confirmClosing(terminals(ofTabs: tabs.indices.filter { $0 != activeTabIndex })) { [weak self] in
-            // The tabs asked about are closed; any opened meanwhile stay.
+        let others = tabs.indices.filter { $0 != activeTabIndex && canCloseTab($0) }
+        let otherIDs = Set(others.map { tabs[$0].id })
+        confirmClosing(terminals(ofTabs: others)) { [weak self] in
+            // Preserve tabs opened or locked while the confirmation was pending.
             guard let self, let keep = tabs.firstIndex(where: { $0.id == keepID }) else { return }
             selectTab(keep)
-            terminals(ofTabs: tabs.indices.filter { otherIDs.contains(tabs[$0].id) })
-                .forEach(panelView.terminalPane.close)
-            tabs.removeAll { otherIDs.contains($0.id) }
+            let closing = tabs.indices.filter { otherIDs.contains(tabs[$0].id) && canCloseTab($0) }
+            terminals(ofTabs: closing).forEach(panelView.terminalPane.close)
+            for index in closing.reversed() { tabs.remove(at: index) }
             activeTabIndex = tabs.firstIndex { $0.id == keepID } ?? 0
             updateTabBar()
             delegate?.filePanelDidChangeDirectory(self)
@@ -1643,8 +1650,11 @@ final class FilePanelController: NSViewController {
 
     /// The active tab's title follows the panel (a server folder, too).
     private func updateTabBar() {
-        let titles = tabs.indices.map { $0 == activeTabIndex ? currentTab().title : tabs[$0].title }
-        panelView.setTabs(titles, identifiers: tabs.map(\.id), selected: activeTabIndex,
+        let items = tabs.indices.map { index in
+            let tab = index == activeTabIndex ? currentTab() : tabs[index]
+            return FolderTabBar.Item(id: tab.id, title: tab.title, lock: tab.lock)
+        }
+        panelView.setTabs(items, selected: activeTabIndex,
                           visible: tabs.count > 1 || alwaysShowsTabBar)
     }
 
@@ -3356,7 +3366,9 @@ extension FilePanelController: NSMenuItemValidation {
         } else if command == .srcShort || command == .srcLong || command == .srcThumbs {
             let mode: FileListView.ViewMode = command == .srcShort ? .brief : (command == .srcLong ? .full : .thumbnails)
             menuItem.state = viewMode == mode ? .on : .off
-        } else if [.closeCurrentTab, .switchToNextTab, .switchToPreviousTab].contains(command) {
+        } else if command == .closeCurrentTab {
+            return canCloseTab(activeTabIndex)
+        } else if [.switchToNextTab, .switchToPreviousTab].contains(command) {
             return tabs.count > 1
         } else if command == .serverTerminal {
             menuItem.state = panelView.isTerminalVisible ? .on : .off

@@ -10,7 +10,7 @@ final class DriveBar: NSView {
         let icon: NSImage
     }
 
-    static let height: CGFloat = 20
+    static let height: CGFloat = 34
 
     var drives: [Drive] = [] {
         didSet {
@@ -67,15 +67,15 @@ final class DriveBar: NSView {
     }
 
     private var attributes: [NSAttributedString.Key: Any] {
-        [.font: Theme.chromeFont, .foregroundColor: Theme.chromeText]
+        [.font: Theme.controlFont, .foregroundColor: Theme.chromeText]
     }
 
     private var buttonWidths: [CGFloat] {
-        drives.map { min(($0.title as NSString).size(withAttributes: attributes).width + 28, 160) }
+        drives.map { min(($0.title as NSString).size(withAttributes: attributes).width + 40, 180) }
     }
 
     private var contentWidth: CGFloat {
-        buttonWidths.reduce(2) { $0 + $1 + 2 }
+        buttonWidths.reduce(2 * Theme.controlInset - 4) { $0 + $1 + 4 }
     }
 
     private var overflows: Bool { contentWidth > bounds.width }
@@ -93,10 +93,10 @@ final class DriveBar: NSView {
     }
 
     private func buttonRects() -> [NSRect] {
-        var x = buttonArea.minX + 2 - offset
+        var x = buttonArea.minX + Theme.controlInset - offset
         return buttonWidths.map { width in
-            defer { x += width + 2 }
-            return NSRect(x: x, y: 1, width: width, height: bounds.height - 2)
+            defer { x += width + 4 }
+            return NSRect(x: x, y: 5, width: width, height: bounds.height - 10)
         }
     }
 
@@ -144,7 +144,7 @@ final class DriveBar: NSView {
         Theme.chromeBackground.setFill()
         bounds.fill()
         let highlighted = highlightedIndex
-        let textHeight = ceil(Theme.chromeFont.ascender - Theme.chromeFont.descender)
+        let textHeight = ceil(Theme.controlFont.ascender - Theme.controlFont.descender)
         if overflows {
             for (rect, symbol, enabled) in [(leftArrow, "chevron.left", offset > 0),
                                             (rightArrow, "chevron.right", offset < maxOffset)] {
@@ -163,14 +163,14 @@ final class DriveBar: NSView {
         buttonArea.clip()
         for (index, rect) in buttonRects().enumerated() where rect.intersects(dirtyRect) {
             if index == highlighted {
-                Theme.inactiveHeaderBackground.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+                Theme.controlFill.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: Theme.controlRadius, yRadius: Theme.controlRadius).fill()
             }
             let drive = drives[index]
-            drive.icon.draw(in: NSRect(x: rect.minX + 4, y: rect.midY - 7, width: 14, height: 14),
+            drive.icon.draw(in: NSRect(x: rect.minX + 9, y: rect.midY - 8, width: 16, height: 16),
                             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             (drive.title as NSString).draw(
-                with: NSRect(x: rect.minX + 22, y: rect.midY - textHeight / 2, width: rect.width - 24, height: textHeight),
+                with: NSRect(x: rect.minX + 30, y: rect.midY - textHeight / 2, width: rect.width - 36, height: textHeight),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes
             )
         }
