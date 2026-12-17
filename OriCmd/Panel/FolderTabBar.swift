@@ -12,7 +12,6 @@ final class FolderTabBar: NSView, NSDraggingSource, NSTabViewDelegate {
     // Only the native tab strip is visible. The panel owns the shared list, path
     // and terminal and switches their state when a different tab is selected.
     private let tabs = NSTabView()
-    private var preferredWidth: CGFloat = 0
     private let insertionMark = NSBox()
     struct Item: Equatable {
         let id: UUID
@@ -60,11 +59,6 @@ final class FolderTabBar: NSView, NSDraggingSource, NSTabViewDelegate {
             let description = allowsChanges ? Command.toggleLockDcaCurrentTab.title : Command.toggleLockCurrentTab.title
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
         }
-        // AppKit centers the labels inside NSTabView. Fit its frame to the
-        // untruncated strip and leave the rest of the bar free for new tabs.
-        tabs.allowsTruncatedLabels = false
-        preferredWidth = ceil(tabs.minimumSize.width)
-        tabs.allowsTruncatedLabels = true
         tabs.selectTabViewItem(at: selected)
         tabs.delegate = self
         needsLayout = true
@@ -101,7 +95,9 @@ final class FolderTabBar: NSView, NSDraggingSource, NSTabViewDelegate {
         super.init(frame: frameRect)
         clipsToBounds = true
         tabs.drawsBackground = false
-        tabs.allowsTruncatedLabels = true
+        // With truncated labels AppKit can draw the selected tab wider than
+        // its hit area. Keep the native strip at full width and scroll it.
+        tabs.allowsTruncatedLabels = false
         addSubview(tabs)
         insertionMark.boxType = .custom
         insertionMark.borderWidth = 0
@@ -126,13 +122,13 @@ final class FolderTabBar: NSView, NSDraggingSource, NSTabViewDelegate {
     override func layout() {
         super.layout()
         guard bounds.width > 0, !isHidden else { return }
-        let width = max(min(preferredWidth, bounds.width), ceil(tabs.minimumSize.width))
+        let width = ceil(tabs.minimumSize.width)
         let origin = min(0, max(bounds.width - width, tabs.frame.minX))
         tabs.frame = NSRect(x: origin, y: 2, width: width, height: max(48, tabs.minimumSize.height))
         tabs.layoutSubtreeIfNeeded()
         if width > bounds.width, let selected = tabs.selectedTabViewItem,
            let rect = tabRect(at: tabs.indexOfTabViewItem(selected)) {
-            if rect.minX < Theme.controlInset {
+            if rect.minX < Theme.controlInset || rect.width > bounds.width - 2 * Theme.controlInset {
                 scroll(by: Theme.controlInset - rect.minX)
             } else if rect.maxX > bounds.maxX - Theme.controlInset {
                 scroll(by: bounds.maxX - rect.maxX - Theme.controlInset)
@@ -165,7 +161,7 @@ final class FolderTabBar: NSView, NSDraggingSource, NSTabViewDelegate {
     }
 
     // NSTabView exposes hit testing but no tab frames. Locate each boundary
-    // using the native layout, including truncated labels and end caps.
+    // using the native layout, including end caps.
     private func tabRect(at index: Int) -> NSRect? {
         guard items.indices.contains(index) else { return nil }
         func boundary(_ target: Int) -> CGFloat {
