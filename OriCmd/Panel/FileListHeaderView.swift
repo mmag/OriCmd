@@ -74,23 +74,42 @@ final class FileListHeaderView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         Theme.chromeBackground.setFill()
         bounds.fill()
+        Theme.columnHeaderTint.setFill()
+        bounds.fill()
 
         let layout = layout
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
             .font: Theme.chromeFont,
+            .paragraphStyle: style,
             .foregroundColor: Theme.chromeText,
         ]
         for column in layout.columns {
             let cell = layout.rect(for: column, y: 0, height: bounds.height).offsetBy(dx: 1, dy: 0)
-            var title = Self.titles[column]!
-            if column == sortOrder.column, !sortOrder.isUnsorted {
-                title += sortOrder.ascending ? " ▴" : " ▾"
+            let title = Self.titles[column]! as NSString
+            let size = title.size(withAttributes: attributes)
+            let sorted = column == sortOrder.column && !sortOrder.isUnsorted
+            let arrowWidth: CGFloat = 8
+            let gap: CGFloat = 4
+            let content = cell.insetBy(dx: 4, dy: 0)
+            let titleWidth = min(ceil(size.width), content.width - (sorted ? arrowWidth + gap : 0))
+            let label = NSRect(x: content.minX, y: cell.midY - size.height / 2,
+                               width: titleWidth, height: size.height)
+            // At the minimum column width only the sort indicator fits.
+            let showTitle = !sorted || titleWidth >= Theme.chromeFont.pointSize
+            if showTitle { title.draw(in: label, withAttributes: attributes) }
+            if sorted {
+                let x = showTitle ? label.maxX + gap : cell.midX - arrowWidth / 2
+                let dy: CGFloat = sortOrder.ascending ? 3 : -3
+                let arrow = NSBezierPath()
+                arrow.move(to: NSPoint(x: x, y: cell.midY + dy))
+                arrow.line(to: NSPoint(x: x + arrowWidth / 2, y: cell.midY - dy))
+                arrow.line(to: NSPoint(x: x + arrowWidth, y: cell.midY + dy))
+                arrow.close()
+                Theme.chromeText.setFill()
+                arrow.fill()
             }
-            let size = (title as NSString).size(withAttributes: attributes)
-            (title as NSString).draw(
-                at: NSPoint(x: cell.minX + 4, y: (bounds.height - size.height) / 2),
-                withAttributes: attributes
-            )
             Theme.separator.setFill()
             NSRect(x: cell.maxX - 1, y: 5, width: 1, height: bounds.height - 10).fill()
         }

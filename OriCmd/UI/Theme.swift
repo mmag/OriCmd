@@ -65,6 +65,10 @@ enum Theme {
     static let inactiveHeaderText = NSColor.textColor
 
     static let chromeBackground = NSColor.windowBackgroundColor
+    static let columnHeaderTint = dynamic(
+        light: NSColor.black.withAlphaComponent(0.09),
+        dark: NSColor.white.withAlphaComponent(0.08)
+    )
     static let chromeText = NSColor.controlTextColor
     static let separator = NSColor.separatorColor
 
